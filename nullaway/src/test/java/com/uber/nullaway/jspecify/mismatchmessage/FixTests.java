@@ -559,4 +559,41 @@ public class FixTests {
             """)
         .doTest();
   }
+
+  @Test
+  public void noEditForADeclarationWithBracketsAfterTheName() throws IOException {
+    makeHelper()
+        .addInputLines(
+            "Test.java",
+            """
+            import java.util.Collection;
+            import java.util.List;
+            import org.jspecify.annotations.NullMarked;
+            @NullMarked
+            class Test {
+              static void take(List<? extends Object>[] c) {}
+              static void takeOne(Collection<? extends Object> c) {}
+              static List<?>[] many() {
+                throw new RuntimeException();
+              }
+              static List<?> one() {
+                throw new RuntimeException();
+              }
+              void bracketsAfterTheName() {
+                List<?> a[] = many();
+                take(a);
+              }
+              void beforeADeclaratorWithBrackets() {
+                List<?> a = one(), b[] = many();
+                takeOne(a);
+              }
+              void afterADeclaratorWithBrackets() {
+                List<?> a[] = many(), b = one();
+                takeOne(b);
+              }
+            }
+            """)
+        .expectUnchanged()
+        .doTest();
+  }
 }

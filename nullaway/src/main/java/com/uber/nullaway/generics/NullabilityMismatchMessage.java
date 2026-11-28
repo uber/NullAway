@@ -18,6 +18,7 @@ import com.sun.tools.javac.code.Symtab;
 import com.sun.tools.javac.code.Type;
 import com.sun.tools.javac.code.TypeTag;
 import com.sun.tools.javac.code.Types;
+import com.sun.tools.javac.tree.JCTree;
 import com.uber.nullaway.Config;
 import com.uber.nullaway.Nullness;
 import com.uber.nullaway.handlers.Handler;
@@ -302,7 +303,9 @@ final class NullabilityMismatchMessage {
     if (typeTree == null || ASTHelpers.hasImplicitType(declaration, state)) {
       return; // diff-coverage: ignore -- javac versions differ in whether var gets a type tree
     }
-    if (checks.localVariableDeclarations().sharesTypeTree(declaration)) {
+    // in `List<?> a[]` the type tree spans the name, which a replacement of it would overwrite
+    if (checks.localVariableDeclarations().sharesTypeTree(declaration)
+        || state.getEndPosition(typeTree) > ((JCTree) declaration).pos) {
       return;
     }
     SuggestedFix.Builder fix = SuggestedFix.builder();

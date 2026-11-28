@@ -250,6 +250,10 @@ final class NullabilityMismatches {
     if (rhs.tsym.equals(rhsView.tsym) || !(rhsView.tsym instanceof Symbol.ClassSymbol viewClass)) {
       return track;
     }
+    Track argument = writtenArgumentAt(track);
+    if (argument != null) {
+      return viewedAs(argument, rhs, rhsView);
+    }
     Type declared =
         switch (track.state()) {
           case LOCATED -> track.node() instanceof Type.ClassType written ? written.tsym.type : null;
@@ -504,17 +508,15 @@ final class NullabilityMismatches {
    * step reaches one of the class's own type variables, written without an annotation, the view
    * holds the written type argument for it, and the track is located there. A type variable written
    * with an annotation, as in {@code Base<List<@Nullable T>>}, keeps the track in the declared
-   * supertype, since the annotation is not written at the argument; a step below it goes on from
-   * the written type argument.
+   * supertype, since the annotation is not written at the argument; a step below it, or a class
+   * comparison at it ({@link #viewedAs}), goes on from the written type argument.
    */
   private static Track followDeclared(Track track, Step step) {
-    Type declared = castToNonNull(track.declared());
-    if (declared instanceof Type.TypeVar typeVariable && !(declared instanceof Type.CapturedType)) {
-      Track written = writtenArgumentFor(typeVariable, (Type.ClassType) track.node(), track.path());
-      if (written != null) {
-        return follow(written, step);
-      }
+    Track argument = writtenArgumentAt(track);
+    if (argument != null) {
+      return follow(argument, step);
     }
+    Type declared = castToNonNull(track.declared());
     Type child =
         switch (step.kind()) {
           case TYPE_ARGUMENT ->
@@ -551,6 +553,20 @@ final class NullabilityMismatches {
     return written != null
         ? written
         : new Track(Track.State.DECLARED, track.node(), track.path(), child);
+  }
+
+  /**
+   * Returns the track located at the type argument the written class gives the type variable {@code
+   * track} stands at in a declared supertype, or {@code null} where {@code track} stands elsewhere.
+   * The written argument holds every node below that type variable, so a comparison that goes on
+   * below it goes on from there.
+   */
+  private static @Nullable Track writtenArgumentAt(Track track) {
+    return track.state() == Track.State.DECLARED
+            && track.declared() instanceof Type.TypeVar typeVariable
+            && !(typeVariable instanceof Type.CapturedType)
+        ? writtenArgumentFor(typeVariable, (Type.ClassType) track.node(), track.path())
+        : null;
   }
 
   /**

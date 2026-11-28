@@ -197,6 +197,14 @@ public class ViewedSourceTests extends MismatchMessageTestBase {
                 target: Base<? extends List<@Nullable List<String>>>
                                                            ^^^^^^
             """,
+            "VIEWED_BELOW_ANNOTATED",
+            """
+            incompatible nullability in Base type argument B -> wildcard upper bound -> List type argument E -> wildcard upper bound -> List type argument E: source has @Nullable String where target requires String
+                source: Annotated<ArrayList<@Nullable String>>
+                                            ^^^^^^^^^^^^^^^^
+                target: Base<? extends List<? extends @Nullable List<String>>>
+                                                                     ^^^^^^
+            """,
             "WRITTEN",
             """
             incompatible nullability in Base type argument B -> wildcard upper bound -> List type argument E: source has @Nullable String where target requires String
@@ -220,6 +228,11 @@ public class ViewedSourceTests extends MismatchMessageTestBase {
         void belowAnnotated(Annotated<List<@Nullable String>> a) {
           // BUG: Diagnostic matches: BELOW_ANNOTATED
           takeNested(a);
+        }
+        static void takeViewed(Base<? extends List<? extends @Nullable List<String>>> b) {}
+        void viewedBelowAnnotated(Annotated<ArrayList<@Nullable String>> a) {
+          // BUG: Diagnostic matches: VIEWED_BELOW_ANNOTATED
+          takeViewed(a);
         }
         void written(Strings s) {
           // BUG: Diagnostic matches: WRITTEN
