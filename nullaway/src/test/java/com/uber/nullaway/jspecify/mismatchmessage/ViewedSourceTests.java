@@ -169,24 +169,55 @@ public class ViewedSourceTests extends MismatchMessageTestBase {
   }
 
   @Test
-  public void aWildcardFromTheSubclassDeclarationGetsANoteThatStatesItsBoundOnly() {
-    assertMessage(
-        """
-        incompatible nullability in Base type argument B -> wildcard upper bound -> List type argument E -> wildcard upper bound: source has @Nullable Object where target requires Object
-            source:           Sub
-            source viewed as: Base<List<?>>
-                                        ^
-            target:           Base<? extends List<? extends Object>>
-                                                            ^^^^^^
-            note: the source wildcard has an implicit @Nullable Object upper bound
-        """,
+  public void aWildcardFromTheSubclassDeclarationIsNamedOnlyWhereALinePrintsIt() {
+    assertMessages(
+        Map.of(
+            "LIST",
+            """
+            incompatible nullability in Base type argument B -> wildcard upper bound -> List type argument E -> wildcard upper bound: source has @Nullable Object where target requires Object
+                source:           ListSub
+                source viewed as: Base<List<?>>
+                                            ^
+                target:           Base<? extends List<? extends Object>>
+                                                                ^^^^^^
+                note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter E of List
+            """,
+            "MAP",
+            """
+            incompatible nullability in Base type argument B -> wildcard upper bound -> Map type argument V -> wildcard upper bound: source has @Nullable Object where target requires Object
+                source:           MapSub
+                source viewed as: Base<Map<String, ?>>
+                                                   ^
+                target:           Base<? extends Map<String, ? extends Object>>
+                                                                       ^^^^^^
+                note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter V of Map
+            """,
+            "BELOW_ROOT",
+            """
+            incompatible nullability in List type argument E -> wildcard upper bound -> Base type argument B -> wildcard upper bound -> List type argument E -> wildcard upper bound: source has @Nullable Object where target requires Object
+                source: List<ListSub>
+                target: List<? extends Base<? extends List<? extends Object>>>
+                                                                     ^^^^^^
+                note: the source wildcard has an implicit @Nullable Object upper bound
+            """),
         """
         static class Base<B> {}
-        static class Sub extends Base<List<?>> {}
+        static class ListSub extends Base<List<?>> {}
+        static class MapSub extends Base<Map<String, ?>> {}
         static void take(Base<? extends List<? extends Object>> b) {}
-        void test(Sub s) {
-          // BUG: Diagnostic matches: MESSAGE
+        static void takeMap(Base<? extends Map<String, ? extends Object>> b) {}
+        static void takeList(List<? extends Base<? extends List<? extends Object>>> l) {}
+        void list(ListSub s) {
+          // BUG: Diagnostic matches: LIST
           take(s);
+        }
+        void map(MapSub s) {
+          // BUG: Diagnostic matches: MAP
+          takeMap(s);
+        }
+        void belowRoot(List<ListSub> l) {
+          // BUG: Diagnostic matches: BELOW_ROOT
+          takeList(l);
         }
         """);
   }

@@ -294,6 +294,72 @@ public class FixTests {
   }
 
   @Test
+  public void theTargetTypeFixWritesAnImplicitBoundAndAnInnerClassAsJava() throws IOException {
+    makeHelper()
+        .addInputLines(
+            "Outer.java",
+            """
+            import org.jspecify.annotations.NullMarked;
+            import org.jspecify.annotations.Nullable;
+            @NullMarked
+            class Outer<T extends @Nullable Object> {
+              class Inner {}
+            }
+            """)
+        .expectUnchanged()
+        .addInputLines(
+            "Test.java",
+            """
+            import java.util.Collection;
+            import java.util.List;
+            import org.jspecify.annotations.NullMarked;
+            @NullMarked
+            class Test {
+              static List<?> list() {
+                throw new RuntimeException();
+              }
+              static Outer<@org.jspecify.annotations.Nullable String>.Inner inner() {
+                throw new RuntimeException();
+              }
+              void implicitBound(List<?> list) {
+                Collection<? extends Object> c = list;
+                c.hashCode();
+              }
+              void innerClass() {
+                Outer<String>.Inner d = inner();
+                d.hashCode();
+              }
+            }
+            """)
+        .addOutputLines(
+            "Test.java",
+            """
+            import java.util.Collection;
+            import java.util.List;
+            import org.jspecify.annotations.NullMarked;
+            import org.jspecify.annotations.Nullable;
+            @NullMarked
+            class Test {
+              static List<?> list() {
+                throw new RuntimeException();
+              }
+              static Outer<@org.jspecify.annotations.Nullable String>.Inner inner() {
+                throw new RuntimeException();
+              }
+              void implicitBound(List<?> list) {
+                Collection<? extends @Nullable Object> c = list;
+                c.hashCode();
+              }
+              void innerClass() {
+                Outer<@Nullable String>.Inner d = inner();
+                d.hashCode();
+              }
+            }
+            """)
+        .doTest();
+  }
+
+  @Test
   public void noEditForADeclarationInAnotherCompilationUnit() throws IOException {
     makeHelper()
         .addInputLines(

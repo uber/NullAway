@@ -1,5 +1,6 @@
 package com.uber.nullaway.jspecify.mismatchmessage;
 
+import java.util.Map;
 import org.junit.Test;
 
 /**
@@ -141,20 +142,45 @@ public class SummaryAndNumberingTests extends MismatchMessageTestBase {
   }
 
   @Test
-  public void invariantTypeArgumentIsReportedWhenTheSourceIsLessNullableThanTheTarget() {
-    assertMessage(
+  public void everyPositionWhereTheSourceIsLessNullableSaysTheTypeArgumentMustMatchExactly() {
+    assertMessages(
+        Map.of(
+            "ONLY",
+            """
+            incompatible nullability in List type argument E: a type argument must match exactly; source has String where target requires @Nullable String
+                source: List<String>
+                             ^^^^^^
+                target: List<@Nullable String>
+                             ^^^^^^^^^^^^^^^^
+            """,
+            "SECOND",
+            """
+            incompatible nullability in Map type argument K and 1 other position: source has @Nullable String where target requires String
+                source: Map<@Nullable String, String>
+                            ^^^^^^^^^^^^^^^^  ^^^^^^
+                            1                 2
+                target: Map<String, @Nullable String>
+                            ^^^^^^  ^^^^^^^^^^^^^^^^
+                            1       2
+             \s
+                1. path: Map type argument K
+                   source: @Nullable String
+                   target: String
+             \s
+                2. path: Map type argument V
+                   source: String
+                   target: @Nullable String (a type argument must match exactly)
+            """),
         """
-        incompatible nullability in List type argument E: a type argument must match exactly; source has String where target requires @Nullable String
-            source: List<String>
-                         ^^^^^^
-            target: List<@Nullable String>
-                         ^^^^^^^^^^^^^^^^
-        """,
-        """
-        void test(List<String> source) {
-          // BUG: Diagnostic matches: MESSAGE
+        static void takeMap(Map<String, @Nullable String> m) {}
+        void only(List<String> source) {
+          // BUG: Diagnostic matches: ONLY
           List<@Nullable String> target = source;
           target.hashCode();
+        }
+        void second(Map<@Nullable String, String> m) {
+          // BUG: Diagnostic matches: SECOND
+          takeMap(m);
         }
         """);
   }

@@ -91,16 +91,14 @@ import org.jspecify.annotations.Nullable;
  * Below the root, as for an element of {@code List<Sub>}, no view is printed, and such a node gets
  * no source caret. Two differences below one printed node share its caret, numbered for each.
  *
- * <p>A note explains itself in the entities the message already shows. Where the source wildcard
- * stands at a position of the type the reader wrote, including one the supertype view carried over
- * from it, the note names the type parameter it takes its bound from. Where the view rebuilt the
- * wildcard, as from the supertype a subclass declares, that parameter belongs to a declaration this
- * message never prints, and naming it would set a second frame of reference against the {@code
- * path} line: {@code Base type argument B} beside {@code type parameter S of Sub} reads as a
- * contradiction rather than as two answers. The note there states the bound and stops. Where the
- * node is one a side does not print, as with the bound an unbounded wildcard leaves implicit, the
- * caret rises to the deepest node that side does print, and a {@code note} says what the reader
- * cannot see there.
+ * <p>A note explains itself in the entities the message already shows. Where the source wildcard is
+ * marked on a printed type, the type the reader wrote or the {@code source viewed as} line, the
+ * note names the type parameter of the class at that position, which the wildcard takes its bound
+ * from. Where it is marked on neither, as below the root of a supertype view, the type parameter
+ * belongs to a declaration this message never prints, and the note states the bound and stops.
+ * Where the node is one a side does not print, as with the bound an unbounded wildcard leaves
+ * implicit, the caret rises to the deepest node that side does print, and for the source a {@code
+ * note} says what the reader cannot see there.
  *
  * <h2>The fixes</h2>
  *
@@ -218,9 +216,11 @@ final class NullabilityMismatchMessage {
             numbered);
     Type viewedSource = sharedView(listed);
     int labelWidth = TYPE_LABEL_WIDTH;
+    Type printedView = null;
     if (source.marksPlaced() == listed.size() || viewedSource == null) {
       message.append(source.lines());
     } else {
+      printedView = viewedSource;
       // a node the check compared is at no position of the type the reader wrote, so the view of
       // it the check did compare is printed too and carries the carets
       labelWidth = VIEWED_SOURCE_LABEL.length();
@@ -231,14 +231,7 @@ final class NullabilityMismatchMessage {
                   VIEWED_SOURCE_LABEL,
                   labelWidth,
                   viewedSource,
-                  carets(
-                      listed,
-                      mismatch ->
-                          mismatch.viewedSource() != null
-                                  && ASTHelpers.isSameType(
-                                      mismatch.viewedSource(), viewedSource, state)
-                              ? mismatch.viewCaret()
-                              : null),
+                  carets(listed, mismatch -> printedViewCaret(mismatch, viewedSource)),
                   numbered)
               .lines());
     }
@@ -251,7 +244,7 @@ final class NullabilityMismatchMessage {
                 numbered)
             .lines());
     for (int i = 0; i < listed.size(); i++) {
-      message.append(mismatchDetail(listed.get(i), numbered ? i + 1 : 0));
+      message.append(mismatchDetail(listed.get(i), numbered ? i + 1 : 0, printedView));
     }
     // a numbered entry stands apart from the next, so the list stays readable, and what follows
     // the list stands apart from it in the same way
@@ -399,20 +392,24 @@ final class NullabilityMismatchMessage {
             : String.format(
                 "%s and %d other position%s",
                 first.path().describe(), others, others == 1 ? "" : "s");
-    // a non-null type argument where the target has a @Nullable one reads as a false subtype claim,
-    // since every String is a @Nullable String; what fails is that a type argument has to match
-    String exactly =
-        first.relation() == NullabilityMismatches.Relation.SAME
-                && checks.isNullableAnnotated(first.targetNode())
-                && !checks.isNullableAnnotated(first.sourceNode())
-            ? "a type argument must match exactly; "
-            : "";
+    String exactly = mustMatchExactly(first) ? "a type argument must match exactly; " : "";
     return String.format(
         "incompatible nullability in %s: %ssource has %s where target requires %s",
         where,
         exactly,
         GenericsChecks.prettyTypeForError(first.sourceNode(), state),
         targetRequirement(first));
+  }
+
+  /**
+   * Whether {@code mismatch} is a non-null type argument where the target has a {@code @Nullable}
+   * one, which reads as a false subtype claim, since every {@code String} is a {@code @Nullable
+   * String}; what fails there is that a type argument has to match exactly.
+   */
+  private boolean mustMatchExactly(NullabilityMismatches.Mismatch mismatch) {
+    return mismatch.relation() == NullabilityMismatches.Relation.SAME
+        && checks.isNullableAnnotated(mismatch.targetNode())
+        && !checks.isNullableAnnotated(mismatch.sourceNode());
   }
 
   /**
@@ -537,11 +534,27 @@ final class NullabilityMismatchMessage {
   }
 
   /**
+   * Returns where {@code mismatch} is marked on the {@code source viewed as} line that prints
+   * {@code printedView}, or {@code null} where it is not marked there or no such line is printed.
+   */
+  private @Nullable TypePath printedViewCaret(
+      NullabilityMismatches.Mismatch mismatch, @Nullable Type printedView) {
+    Type view = mismatch.viewedSource();
+    return printedView != null && view != null && ASTHelpers.isSameType(view, printedView, state)
+        ? mismatch.viewCaret()
+        : null;
+  }
+
+  /**
    * Returns the lines that describe one mismatch below the two types: for a numbered entry its
    * position and the pair the first line names only for the first entry, and for any mismatch the
    * note about the source wildcard where there is one.
+   *
+   * @param printedView the view of the source the {@code source viewed as} line prints, or {@code
+   *     null} where no such line is printed
    */
-  private String mismatchDetail(NullabilityMismatches.Mismatch mismatch, int number) {
+  private String mismatchDetail(
+      NullabilityMismatches.Mismatch mismatch, int number, @Nullable Type printedView) {
     String header = number == 0 ? "  " : "  " + number + ". ";
     String body = " ".repeat(header.length());
     StringBuilder detail = new StringBuilder();
@@ -551,8 +564,11 @@ final class NullabilityMismatchMessage {
       detail.append(GenericsChecks.prettyTypeForError(mismatch.sourceNode(), state));
       detail.append("\n").append(body).append(TARGET_LABEL).append(": ");
       detail.append(targetRequirement(mismatch));
+      if (mustMatchExactly(mismatch)) {
+        detail.append(" (a type argument must match exactly)");
+      }
     }
-    String note = boundOriginNote(mismatch);
+    String note = boundOriginNote(mismatch, printedView);
     if (note != null) {
       detail.append("\n").append(body).append("note: ").append(note);
     }
@@ -572,7 +588,8 @@ final class NullabilityMismatchMessage {
    * and change. Unannotated is NullAway's own sense of the word: a class outside
    * {@code @NullMarked} code, and also one the configuration names as unannotated.
    */
-  private @Nullable String boundOriginNote(NullabilityMismatches.Mismatch mismatch) {
+  private @Nullable String boundOriginNote(
+      NullabilityMismatches.Mismatch mismatch, @Nullable Type printedView) {
     // the node the caret sits on, not the one that differs: the note answers a reader who is
     // looking at a wildcard and reading that the source has a bound the wildcard does not print
     Type.WildcardType wildcard = GenericsUtils.asWildcard(mismatch.sourcePrintedNode());
@@ -599,10 +616,13 @@ final class NullabilityMismatchMessage {
     if (wildcard.kind == BoundKind.EXTENDS) {
       return null; // diff-coverage: ignore -- a caret goes below a written bound
     }
-    // the step that reached the wildcard in the type the reader wrote names the type parameter it
-    // instantiates there; javac's own link, WildcardType.bound, names a type parameter of whatever
-    // supertype the wildcard was last substituted into
+    // the step that reached the wildcard in the printed type that marks it names the type parameter
+    // it instantiates there; javac's own link, WildcardType.bound, names a type parameter of
+    // whatever supertype the wildcard was last substituted into
     TypePath caret = mismatch.sourceCaret();
+    if (caret == null) {
+      caret = printedViewCaret(mismatch, printedView);
+    }
     TypePath.Step reachingStep =
         caret == null || caret.isRoot() ? null : caret.steps().get(caret.steps().size() - 1);
     Type.TypeVar formalTypeVariable =
@@ -616,9 +636,9 @@ final class NullabilityMismatchMessage {
             : "? super " + GenericsChecks.prettyTypeForError(wildcard.type, state);
     if (formalTypeVariable == null || owner == null) {
       // no type parameter this message prints stands behind the bound: the wildcard sits at no
-      // position in the type the reader wrote, as where the supertype view built it from a subclass
-      // declaration, or the variable it instantiates has no named owner. The note says what the
-      // bound is and leaves where it came from alone
+      // position of a printed type, as below the root of a supertype view (#2197), or the variable
+      // it instantiates has no named owner. The note says what the bound is and leaves where it
+      // came from alone
       // "the source wildcard" rather than the symbol: two printed types carry a ? here, and the
       // note is about the one the comparison used rather than about a character to go and find
       return String.format(

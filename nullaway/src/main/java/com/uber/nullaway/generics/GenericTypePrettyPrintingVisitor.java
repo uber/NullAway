@@ -230,10 +230,7 @@ final class GenericTypePrettyPrintingVisitor
    */
   private void appendNullableAnnotationIfPresent(Type t, StringBuilder sb) {
     for (Attribute.TypeCompound compound : t.getAnnotationMirrors()) {
-      // the annotation type is printed by a visitor of its own, so that its own path bookkeeping
-      // does not place a mark inside an annotation name
-      String annotName = compound.type.accept(new GenericTypePrettyPrintingVisitor(state), null);
-      if ("Nullable".equals(annotName)) {
+      if (compound.type.tsym.getSimpleName().contentEquals("Nullable")) {
         if (!(omitBaseAnnotation && isBase(t))) {
           sb.append('@').append(annotationName(compound.type)).append(' ');
         }
