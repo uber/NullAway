@@ -20,6 +20,7 @@ public class TraversalCostTests extends MismatchMessageTestBase {
             target: P<String, L24<?>>
                       ^^^^^^
             fix: declare x as P<@Nullable String, L24<?>>
+          Did you mean 'P<@Nullable String, L24<?>> x = get();'?
         """,
         """
         interface P<A extends @Nullable Object, B> {}
@@ -68,6 +69,7 @@ public class TraversalCostTests extends MismatchMessageTestBase {
             target: List<Box<L24<?>, String>>
                                      ^^^^^^
             fix: declare x as List<Box<L24<?>, @Nullable String>>
+          Did you mean 'List<Box<L24<?>, @Nullable String>> x = l;'?
         """,
         """
         interface P<A extends @Nullable Object, B> {}

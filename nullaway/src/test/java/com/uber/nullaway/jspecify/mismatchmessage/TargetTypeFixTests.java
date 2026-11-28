@@ -27,7 +27,8 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
         Map.of(
             "DECLARATION",
             MAP_VALUES_MESSAGE
-                + "    fix: declare declared as Map<? extends Object, @Nullable String>\n",
+                + "    fix: declare declared as Map<? extends Object, @Nullable String>\n"
+                + "  Did you mean 'Map<? extends Object, @Nullable String> declared = m;'?\n",
             "CALL",
             MAP_VALUES_MESSAGE,
             "ASSIGNMENT",
@@ -70,6 +71,7 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
             target: List<String>
                          ^^^^^^
             fix: declare l as List<@Nullable String>
+          Did you mean 'List<@Nullable String> l = s;'?
         """,
         """
         static class Sub<T extends @Nullable Object> extends ArrayList<T> {}
@@ -95,6 +97,7 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
                 note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter E of List
                 fix: declare list as List<? extends Object>
                 fix: declare c as Collection<? extends @Nullable Object>
+              Did you mean 'Collection<? extends @Nullable Object> c = list;'?
             """,
             "ARRAY_ELEMENT",
             """
@@ -104,6 +107,7 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
                 target: List<String> []
                              ^^^^^^
                 fix: declare d as List<@Nullable String> []
+              Did you mean 'List<@Nullable String> [] d = src;'?
             """,
             "ENCLOSING_TYPE",
             """
@@ -113,6 +117,7 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
                 target: Outer<String>.Inner
                               ^^^^^^
                 fix: declare d as Outer<@Nullable String>.Inner
+              Did you mean 'Outer<@Nullable String>.Inner d = src;'?
             """),
         """
         static class Outer<T extends @Nullable Object> {
@@ -150,6 +155,7 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
                 target: Map<String, String>
                                     ^^^^^^
                 fix: declare plain as Map<String, @Nullable String>
+              Did you mean 'Map<String, @Nullable String> plain = m;'?
             """,
             "TAINTED",
             """
@@ -175,6 +181,7 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
                 target: Map<T, String>
                                ^^^^^^
                 fix: declare d as Map<T, @Nullable String>
+              Did you mean 'Map<T, @Nullable String> d = m;'?
             """),
         """
         @java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE_USE)

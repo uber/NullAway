@@ -6,7 +6,6 @@ import com.uber.nullaway.generics.JSpecifyJavacConfig;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
-import java.util.regex.Pattern;
 
 /**
  * Compiles a {@code @NullMarked} class in JSpecify mode and compares the whole text of the generic
@@ -83,23 +82,28 @@ abstract class MismatchMessageTestBase extends NullAwayTestsBase {
   /**
    * Matches one diagnostic text exactly. Error Prone prints the matcher when no diagnostic on the
    * marked line matches it, so {@link #toString} is the expected message. The {@code Did you mean}
-   * line Error Prone appends for an attached fix is not part of the message, and {@link FixTests}
-   * checks the fixes.
+   * line Error Prone appends for an attached fix is part of the expected message, so a test that
+   * expects none states that the diagnostic carries no edit; {@link FixTests} applies the edits.
    */
   private record MessageIs(String expected) implements Predicate<String> {
 
     private static final String PREFIX = "[NullAway] ";
     private static final String LINK_LINE = "    (see http://t.uber.com/nullaway )";
-    private static final Pattern FIX_LINE = Pattern.compile("\n  Did you mean '.*'\\?$");
 
     @Override
     public boolean test(String diagnostic) {
-      String message = FIX_LINE.matcher(diagnostic).replaceFirst("");
-      if (!message.startsWith(PREFIX) || !message.endsWith(LINK_LINE)) {
+      if (!diagnostic.startsWith(PREFIX)) {
         return false;
       }
-      return message
-          .substring(PREFIX.length(), message.length() - LINK_LINE.length())
+      int link = diagnostic.indexOf(LINK_LINE);
+      if (link < 0) {
+        return false;
+      }
+      // Error Prone appends "\n  Did you mean '...'?" after the link line; the expected message
+      // carries it as its last line
+      String edit = diagnostic.substring(link + LINK_LINE.length());
+      return (diagnostic.substring(PREFIX.length(), link)
+              + (edit.isEmpty() ? "" : edit.substring(1) + "\n"))
           .equals(expected);
     }
 

@@ -219,18 +219,9 @@ public class ErrorBuilder {
       @Nullable Symbol nonNullTarget,
       @Nullable ExpressionTree nullableExpression) {
     Description.Builder builder = descriptionBuilder.setMessage(errorMessage.message);
-    String checkName = CORE_CHECK_NAME;
-    if (errorMessage.messageType.equals(GET_ON_EMPTY_OPTIONAL)) {
-      checkName = OPTIONAL_CHECK_NAME;
-    } else if (errorMessage.messageType.equals(FIELD_NO_INIT)
-        || errorMessage.messageType.equals(METHOD_NO_INIT)
-        || errorMessage.messageType.equals(NONNULL_FIELD_READ_BEFORE_INIT)) {
-      checkName = INITIALIZATION_CHECK_NAME;
-    }
-
     // Mildly expensive state.getPath() traversal, occurs only once per potentially
     // reported error.
-    if (hasPathSuppression(state.getPath(), checkName)) {
+    if (isSuppressed(errorMessage.messageType, state)) {
       return Description.NO_MATCH;
     }
 
@@ -313,6 +304,23 @@ public class ErrorBuilder {
         !CodeAnnotationInfo.instance(state.context).isSymbolUnannotated(symbol, config, handler),
         serializer.serializeSymbol(symbol),
         ((JCTree) nullableExpression).pos().getStartPosition());
+  }
+
+  /**
+   * Returns whether an error of {@code messageType} at {@code state.getPath()} is suppressed, so
+   * that {@link #createErrorDescription} would drop it. A reporter whose message is costly to build
+   * asks first.
+   */
+  public boolean isSuppressed(ErrorMessage.MessageTypes messageType, VisitorState state) {
+    String checkName = CORE_CHECK_NAME;
+    if (messageType.equals(GET_ON_EMPTY_OPTIONAL)) {
+      checkName = OPTIONAL_CHECK_NAME;
+    } else if (messageType.equals(FIELD_NO_INIT)
+        || messageType.equals(METHOD_NO_INIT)
+        || messageType.equals(NONNULL_FIELD_READ_BEFORE_INIT)) {
+      checkName = INITIALIZATION_CHECK_NAME;
+    }
+    return hasPathSuppression(state.getPath(), checkName);
   }
 
   private static boolean canHaveSuppressWarningsAnnotation(Tree tree) {

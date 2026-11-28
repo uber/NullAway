@@ -5,6 +5,7 @@ import com.google.errorprone.BugCheckerRefactoringTestHelper;
 import com.uber.nullaway.NullAway;
 import com.uber.nullaway.generics.JSpecifyJavacConfig;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.Rule;
 import org.junit.Test;
@@ -12,21 +13,155 @@ import org.junit.rules.TemporaryFolder;
 
 /**
  * A {@code fix:} line comes with an Error Prone fix that rewrites the type the named declaration
- * writes, where that declaration is in the compilation unit being analyzed and writes its type out.
+ * writes, where that declaration is a local variable of the compilation unit being analyzed, writes
+ * its type out, and declares no other variable, and the run does not suggest suppressions.
  */
 public class FixTests {
 
   @Rule public TemporaryFolder temporaryFolder = new TemporaryFolder();
 
-  private BugCheckerRefactoringTestHelper makeHelper() {
+  private BugCheckerRefactoringTestHelper makeHelper(String... extraArgs) {
+    List<String> args = new ArrayList<>();
+    args.add("-d");
+    args.add(temporaryFolder.getRoot().getAbsolutePath());
+    args.add("-XepOpt:NullAway:OnlyNullMarked=true");
+    args.addAll(List.of(extraArgs));
     return BugCheckerRefactoringTestHelper.newInstance(NullAway.class, getClass())
-        .setArgs(
-            ImmutableList.copyOf(
-                JSpecifyJavacConfig.withJSpecifyModeArgs(
-                    List.of(
-                        "-d",
-                        temporaryFolder.getRoot().getAbsolutePath(),
-                        "-XepOpt:NullAway:OnlyNullMarked=true"))));
+        .setArgs(ImmutableList.copyOf(JSpecifyJavacConfig.withJSpecifyModeArgs(args)));
+  }
+
+  @Test
+  public void withSuggestSuppressionsTheEditIsTheSuppression() throws IOException {
+    makeHelper("-XepOpt:NullAway:SuggestSuppressions=true")
+        .addInputLines(
+            "Test.java",
+            """
+            import java.util.ArrayList;
+            import java.util.Collection;
+            import java.util.List;
+            import org.jspecify.annotations.NullMarked;
+            import org.jspecify.annotations.Nullable;
+            @NullMarked
+            class Test {
+              static List<@Nullable String> get() {
+                throw new RuntimeException();
+              }
+              void assignment() {
+                List<String> l = get();
+              }
+              Collection<Object> argument(List<?> list) {
+                List<Object> result = new ArrayList<>();
+                result.addAll(list);
+                return result;
+              }
+            }
+            """)
+        .addOutputLines(
+            "Test.java",
+            """
+            import java.util.ArrayList;
+            import java.util.Collection;
+            import java.util.List;
+            import org.jspecify.annotations.NullMarked;
+            import org.jspecify.annotations.Nullable;
+            @NullMarked
+            class Test {
+              static List<@Nullable String> get() {
+                throw new RuntimeException();
+              }
+              void assignment() {
+                @SuppressWarnings("NullAway")
+                List<String> l = get();
+              }
+              @SuppressWarnings("NullAway")
+              Collection<Object> argument(List<?> list) {
+                List<Object> result = new ArrayList<>();
+                result.addAll(list);
+                return result;
+              }
+            }
+            """)
+        .doTest();
+  }
+
+  @Test
+  public void theEditRewritesOnlyALocalVariable() throws IOException {
+    makeHelper()
+        .addInputLines(
+            "Test.java",
+            """
+            import java.util.Collection;
+            import java.util.HashMap;
+            import java.util.List;
+            import java.util.Map;
+            import org.jspecify.annotations.NullMarked;
+            @NullMarked
+            class Test {
+              interface I {
+                void overridden(List<?> l);
+              }
+              static void take(Collection<? extends Object> c) {}
+              static void takeMap(Map<? extends Object, String> m) {}
+              static List<?> make() {
+                throw new RuntimeException();
+              }
+              public Map<?, String> field = new HashMap<>();
+              public void parameter(List<?> l) {
+                take(l);
+              }
+              static class Impl implements I {
+                @Override
+                public void overridden(List<?> l) {
+                  take(l);
+                }
+              }
+              void fieldRead() {
+                takeMap(field);
+              }
+              void local() {
+                List<?> l = make();
+                take(l);
+              }
+            }
+            """)
+        .addOutputLines(
+            "Test.java",
+            """
+            import java.util.Collection;
+            import java.util.HashMap;
+            import java.util.List;
+            import java.util.Map;
+            import org.jspecify.annotations.NullMarked;
+            @NullMarked
+            class Test {
+              interface I {
+                void overridden(List<?> l);
+              }
+              static void take(Collection<? extends Object> c) {}
+              static void takeMap(Map<? extends Object, String> m) {}
+              static List<?> make() {
+                throw new RuntimeException();
+              }
+              public Map<?, String> field = new HashMap<>();
+              public void parameter(List<?> l) {
+                take(l);
+              }
+              static class Impl implements I {
+                @Override
+                public void overridden(List<?> l) {
+                  take(l);
+                }
+              }
+              void fieldRead() {
+                takeMap(field);
+              }
+              void local() {
+                List<? extends Object> l = make();
+                take(l);
+              }
+            }
+            """)
+        .doTest();
   }
 
   @Test
@@ -77,21 +212,42 @@ public class FixTests {
   }
 
   @Test
-  public void theSourceFixKeepsANullableAnnotationWrittenAmongTheModifiers() throws IOException {
+  public void theSourceFixKeepsEveryNullableAnnotationTheDeclarationWrites() throws IOException {
     makeHelper()
         .addInputLines(
             "Test.java",
             """
             import java.util.Collection;
             import java.util.List;
+            import java.util.Map;
             import org.jspecify.annotations.NullMarked;
             import org.jspecify.annotations.Nullable;
             @NullMarked
             class Test {
               static void take(Collection<? extends Object> c) {}
-              void test(@Nullable List<?> l) {
+              static void takeMap(Map<? extends Object, @Nullable String> m) {}
+              static @Nullable List<?> list() {
+                throw new RuntimeException();
+              }
+              static @Nullable Map<?, @Nullable String> map() {
+                throw new RuntimeException();
+              }
+              void modifier() {
+                @Nullable List<?> l = list();
                 if (l != null) {
                   take(l);
+                }
+              }
+              void typeTree() {
+                java.util.@Nullable List<?> l = list();
+                if (l != null) {
+                  take(l);
+                }
+              }
+              void modifierAndTypeArgument() {
+                @Nullable Map<?, @Nullable String> m = map();
+                if (m != null) {
+                  takeMap(m);
                 }
               }
             }
@@ -101,14 +257,35 @@ public class FixTests {
             """
             import java.util.Collection;
             import java.util.List;
+            import java.util.Map;
             import org.jspecify.annotations.NullMarked;
             import org.jspecify.annotations.Nullable;
             @NullMarked
             class Test {
               static void take(Collection<? extends Object> c) {}
-              void test(@Nullable List<? extends Object> l) {
+              static void takeMap(Map<? extends Object, @Nullable String> m) {}
+              static @Nullable List<?> list() {
+                throw new RuntimeException();
+              }
+              static @Nullable Map<?, @Nullable String> map() {
+                throw new RuntimeException();
+              }
+              void modifier() {
+                @Nullable List<? extends Object> l = list();
                 if (l != null) {
                   take(l);
+                }
+              }
+              void typeTree() {
+                @Nullable List<? extends Object> l = list();
+                if (l != null) {
+                  take(l);
+                }
+              }
+              void modifierAndTypeArgument() {
+                @Nullable Map<? extends Object, @Nullable String> m = map();
+                if (m != null) {
+                  takeMap(m);
                 }
               }
             }
@@ -228,7 +405,7 @@ public class FixTests {
   }
 
   @Test
-  public void noEditForAVarargsParameterOrADeclarationOfSeveralVariables() throws IOException {
+  public void noEditForADeclarationOfSeveralVariables() throws IOException {
     makeHelper()
         .addInputLines(
             "Test.java",
@@ -240,10 +417,6 @@ public class FixTests {
             @NullMarked
             class Test {
               static void take(Collection<? extends Object> c) {}
-              static void takeArray(Collection<? extends Object>[] c) {}
-              void varargs(List<?>... lists) {
-                takeArray(lists);
-              }
               void several() {
                 List<?> first = new ArrayList<>(), second = new ArrayList<>();
                 take(first);

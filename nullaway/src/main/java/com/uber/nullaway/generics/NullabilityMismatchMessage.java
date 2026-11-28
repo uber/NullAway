@@ -11,10 +11,8 @@ import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreeScanner;
-import com.sun.tools.javac.api.JavacTrees;
 import com.sun.tools.javac.code.Attribute;
 import com.sun.tools.javac.code.BoundKind;
-import com.sun.tools.javac.code.Flags;
 import com.sun.tools.javac.code.Symbol;
 import com.sun.tools.javac.code.Symtab;
 import com.sun.tools.javac.code.Type;
@@ -109,12 +107,16 @@ import org.jspecify.annotations.Nullable;
  *
  * <h2>The fixes</h2>
  *
- * <p>A {@code fix} line names the declaration it rewrites and the type it declares, and both
- * candidates are checked before they are printed: the candidate is passed to the predicate that
- * rejected the assignment, and it has to print as Java a reader could write, since a type the check
- * accepts may still print {@code capture of ?}. Where the declaration is in the compilation unit
- * being analyzed and writes its type out, the line comes with an Error Prone fix that makes the
- * edit.
+ * <p>A {@code fix} line names the declaration it rewrites and the type it declares: the source
+ * variable with explicit wildcard bounds, or the target variable with {@code @Nullable} added. Each
+ * candidate is checked before it is printed: it is passed to the predicate that rejected the
+ * assignment, and it has to print as Java a reader could write, since a type the check accepts may
+ * still print {@code capture of ?}. Where the declaration is a local variable of the compilation
+ * unit being analyzed, writes its type out, and declares no other variable, the line comes with an
+ * Error Prone fix that makes the edit, except in a run that suggests suppressions, which asks for
+ * the suppression instead. A parameter or a field gets the line without the edit: its type is a
+ * contract that callers, overriders, and other assignments rely on, and the check that accepts the
+ * rewrite consults none of them.
  *
  * <p>The two candidates differ in what they presume. Writing an explicit bound on a wildcard the
  * source declaration already writes is a mechanical fix of that wildcard, so it is offered wherever
@@ -265,12 +267,12 @@ final class NullabilityMismatchMessage {
               "%s\n  and %d more, not listed", separator, mismatches.size() - listed.size()));
     }
     List<SuggestedFix> fixes = new ArrayList<>();
-    VariableTree sourceDeclaration = sourceDeclaration(sourceExpression, sourceType);
-    if (sourceDeclaration != null) {
+    Symbol.VarSymbol sourceVariable = sourceVariable(sourceExpression, sourceType);
+    if (sourceVariable != null) {
       Type rewrittenSourceType = sourceTypeFix(targetType, sourceType, mismatches);
       if (rewrittenSourceType != null) {
         message.append(separator);
-        appendFix(message, fixes, sourceDeclaration, rewrittenSourceType);
+        appendFix(message, fixes, sourceVariable, rewrittenSourceType);
         separator = "";
       }
     }
@@ -278,33 +280,42 @@ final class NullabilityMismatchMessage {
       Type rewrittenTargetType = targetTypeFix(targetType, sourceType, mismatches);
       if (rewrittenTargetType != null) {
         message.append(separator);
-        appendFix(message, fixes, targetTypeDeclaration, rewrittenTargetType);
+        appendFix(message, fixes, ASTHelpers.getSymbol(targetTypeDeclaration), rewrittenTargetType);
       }
     }
     return new Report(message.toString(), fixes);
   }
 
   /**
-   * Appends the {@code fix:} line that declares {@code declaration} with {@code type}, and adds the
-   * edit to {@code fixes} where the declaration is in the compilation unit being analyzed and
-   * writes its type out.
+   * Appends the {@code fix:} line that declares {@code variable} with {@code type}, and adds the
+   * edit to {@code fixes} where {@code variable} is a local variable of the compilation unit being
+   * analyzed, its declaration writes its type out and declares no other variable, and the run does
+   * not suggest suppressions.
    */
   private void appendFix(
-      StringBuilder message, List<SuggestedFix> fixes, VariableTree declaration, Type type) {
+      StringBuilder message, List<SuggestedFix> fixes, Symbol.VarSymbol variable, Type type) {
     message.append(
         String.format(
             "\n  fix: declare %s as %s",
-            declaration.getName(), GenericsChecks.prettyTypeForError(type, state)));
-    Tree typeTree = declaration.getType();
-    TreePath declarationPath = TreePath.getPath(state.getPath().getCompilationUnit(), declaration);
-    if (typeTree == null
-        || declarationPath == null
-        || ASTHelpers.hasImplicitType(declaration, state)) {
-      return; // diff-coverage: ignore -- javac versions differ in whether an inferred type gets a
-      // synthesized tree
+            variable.getSimpleName(), GenericsChecks.prettyTypeForError(type, state)));
+    if (config.suggestSuppressions()) {
+      // the run asks for the suppression ErrorBuilder adds after these fixes, and patching
+      // applies only the first fix of a diagnostic
+      return;
     }
-    if (isVarargs(declaration) || sharesTypeTree(declarationPath)) {
-      // the printed type has no form for "...", and a shared type tree declares other variables too
+    // the type of a parameter or a field is a contract that callers, overriders, and other
+    // assignments rely on, and the check that accepts the rewrite consults none of them
+    TreePath declarationPath =
+        checks.localVariableDeclarations().find(variable, state.getPath().getCompilationUnit());
+    if (declarationPath == null) {
+      return;
+    }
+    VariableTree declaration = (VariableTree) declarationPath.getLeaf();
+    Tree typeTree = declaration.getType();
+    if (typeTree == null || ASTHelpers.hasImplicitType(declaration, state)) {
+      return; // diff-coverage: ignore -- javac versions differ in whether var gets a type tree
+    }
+    if (sharesTypeTree(declarationPath)) {
       return;
     }
     SuggestedFix.Builder fix = SuggestedFix.builder();
@@ -312,12 +323,6 @@ final class NullabilityMismatchMessage {
         GenericTypePrettyPrintingVisitor.printForFix(
             type, state.withPath(declarationPath), fix, hasNullableModifier(declaration));
     fixes.add(fix.replace(typeTree, printed).build());
-  }
-
-  /** Whether {@code declaration} is a varargs parameter, whose type tree is written with "...". */
-  private static boolean isVarargs(VariableTree declaration) {
-    Symbol symbol = ASTHelpers.getSymbol(declaration);
-    return symbol != null && (symbol.flags() & Flags.VARARGS) != 0;
   }
 
   /**
@@ -360,11 +365,11 @@ final class NullabilityMismatchMessage {
   }
 
   /**
-   * Returns the declaration of the variable {@code sourceExpression} reads, where it is in the
-   * compilation unit being analyzed and declares the very type {@code sourceType}, so that a
-   * rewrite of that type is a rewrite of the declaration; {@code null} otherwise.
+   * Returns the variable {@code sourceExpression} reads, where it is declared in the compilation
+   * unit being analyzed with the very type {@code sourceType}, so that a rewrite of that type is a
+   * rewrite of the declaration; {@code null} otherwise.
    */
-  private @Nullable VariableTree sourceDeclaration(
+  private Symbol.@Nullable VarSymbol sourceVariable(
       @Nullable ExpressionTree sourceExpression, Type sourceType) {
     if (sourceExpression == null
         || !(ASTHelpers.getSymbol(ASTHelpers.stripParentheses(sourceExpression))
@@ -377,11 +382,12 @@ final class NullabilityMismatchMessage {
         .equals(GenericsChecks.prettyTypeForError(sourceType, state))) {
       return null;
     }
-    TreePath path = JavacTrees.instance(state.context).getPath(variable);
-    return path != null
-            && path.getCompilationUnit() == state.getPath().getCompilationUnit()
-            && path.getLeaf() instanceof VariableTree declaration
-        ? declaration
+    Symbol.ClassSymbol outermostClass = variable.outermostClass();
+    return outermostClass != null
+            && outermostClass.sourcefile != null
+            && outermostClass.sourcefile.equals(
+                state.getPath().getCompilationUnit().getSourceFile())
+        ? variable
         : null;
   }
 

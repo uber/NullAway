@@ -173,6 +173,10 @@ public final class GenericsChecks {
   /** Maps each {@code var}-declared local to its declaration path. */
   private final Map<Symbol, TreePath> varLocalDeclarations = new LinkedHashMap<>();
 
+  /** The local variable declarations a nullability mismatch fix rewrites, cleared per unit. */
+  private final LocalVariableDeclarations localVariableDeclarations =
+      new LocalVariableDeclarations();
+
   /**
    * PolyNull results inferred separately from generic call inference, cached by invocation
    * identity. Results from joint generic inference remain in {@link InferenceSuccess}.
@@ -460,32 +464,43 @@ public final class GenericsChecks {
 
   private void reportInvalidAssignmentInstantiationError(
       Tree tree, Type lhsType, Type rhsType, ExpressionTree rhsTree, VisitorState state) {
-    NullabilityMismatchMessage.Report report =
-        new NullabilityMismatchMessage(this, config, handler, state)
-            .build(
-                lhsType,
-                rhsType,
-                tree instanceof VariableTree variableTree ? variableTree : null,
-                rhsTree);
     reportNullabilityMismatch(
-        tree, ErrorMessage.MessageTypes.ASSIGN_GENERIC_NULLABLE, report, state);
+        tree,
+        ErrorMessage.MessageTypes.ASSIGN_GENERIC_NULLABLE,
+        lhsType,
+        rhsType,
+        tree instanceof VariableTree variableTree ? variableTree : null,
+        rhsTree,
+        state);
   }
 
-  /** Reports {@code report} at {@code tree}, with each of its fixes attached. */
+  /**
+   * Reports at {@code tree} that {@code sourceType} cannot be assigned to {@code targetType}, with
+   * the fixes {@link NullabilityMismatchMessage} finds attached. A suppressed error builds no
+   * message, since building one reruns the check.
+   */
   private void reportNullabilityMismatch(
       Tree tree,
       ErrorMessage.MessageTypes messageType,
-      NullabilityMismatchMessage.Report report,
+      Type targetType,
+      Type sourceType,
+      @Nullable VariableTree targetTypeDeclaration,
+      @Nullable ExpressionTree sourceExpression,
       VisitorState state) {
+    ErrorBuilder errorBuilder = analysis.getErrorBuilder();
+    if (errorBuilder.isSuppressed(messageType, state)) {
+      return;
+    }
+    NullabilityMismatchMessage.Report report =
+        new NullabilityMismatchMessage(this, config, handler, state)
+            .build(targetType, sourceType, targetTypeDeclaration, sourceExpression);
     Description.Builder description = analysis.buildDescription(tree);
     for (SuggestedFix fix : report.fixes()) {
       description.addFix(fix);
     }
     state.reportMatch(
-        analysis
-            .getErrorBuilder()
-            .createErrorDescription(
-                new ErrorMessage(messageType, report.message()), description, state, null));
+        errorBuilder.createErrorDescription(
+            new ErrorMessage(messageType, report.message()), description, state, null));
   }
 
   private void reportInvalidReturnTypeError(
@@ -493,8 +508,10 @@ public final class GenericsChecks {
     reportNullabilityMismatch(
         tree,
         ErrorMessage.MessageTypes.RETURN_NULLABLE_GENERIC,
-        new NullabilityMismatchMessage(this, config, handler, state)
-            .build(methodType, returnType, null, tree),
+        methodType,
+        returnType,
+        null,
+        tree,
         state);
   }
 
@@ -523,8 +540,10 @@ public final class GenericsChecks {
     reportNullabilityMismatch(
         paramExpression,
         ErrorMessage.MessageTypes.PASS_NULLABLE_GENERIC,
-        new NullabilityMismatchMessage(this, config, handler, state)
-            .build(formalParameterType, actualParameterType, null, paramExpression),
+        formalParameterType,
+        actualParameterType,
+        null,
+        paramExpression,
         state);
   }
 
@@ -4638,6 +4657,12 @@ public final class GenericsChecks {
     inferredVarLocalTypes.clear();
     varLocalDeclarations.clear();
     nestedNullabilityRepairInProgress.clear();
+    localVariableDeclarations.clear();
+  }
+
+  /** Returns the index of local variable declarations of the compilation unit being analyzed. */
+  LocalVariableDeclarations localVariableDeclarations() {
+    return localVariableDeclarations;
   }
 
   public boolean isNullableAnnotated(Type type) {
