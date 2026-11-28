@@ -17,6 +17,62 @@ import org.junit.Test;
 public class GenericInferenceErrorReportingTests extends NullAwayTestsBase {
 
   @Test
+  public void inferenceFailureNamesTheFirstContradictoryTypeVariable() {
+    JavaFileObject source =
+        FileObjects.forSourceLines(
+            "Test.java",
+            """
+            package com.uber;
+            import java.util.function.Function;
+            import org.jspecify.annotations.NullMarked;
+            import org.jspecify.annotations.Nullable;
+            @NullMarked
+            class Test {
+              static class Box<T extends @Nullable Object> {}
+              static <T, S> void take(Box<T> first, Box<S> second) {}
+              static <T, S> void apply(Function<Box<S>, Box<T>> function) {}
+              static Box<@Nullable String> nullableBox(Box<@Nullable String> input) { return input; }
+              static Box<String> nonNullBox(Box<@Nullable String> input) { return new Box<>(); }
+
+              void conflictingArguments(Box<@Nullable String> box) {
+                take(box, box);
+              }
+              void conflictingReferenceReturnAndParameter() {
+                apply(Test::nullableBox);
+              }
+              void conflictingSecondArgument(Box<String> first, Box<@Nullable String> second) {
+                take(first, second);
+              }
+              void conflictingReferenceParameter() {
+                apply(Test::nonNullBox);
+              }
+            }
+            """);
+
+    assertThat(
+            compileAndReportDiagnostics(
+                    List.of(source),
+                    JSpecifyJavacConfig.withJSpecifyModeArgs(
+                        List.of(
+                            "-d",
+                            temporaryFolder.getRoot().getAbsolutePath(),
+                            "-XepOpt:NullAway:AnnotatedPackages=com.uber",
+                            "-XepOpt:NullAway:WarnOnGenericInferenceFailure=true")))
+                .stream()
+                .filter(diagnostic -> diagnostic.contains("inference failure:"))
+                .toList())
+        .containsExactly(
+            "Test.java:14: [NullAway] inference failure: type variable T is constrained to be @Nullable, "
+                + "but its upper bound requires it to be @NonNull",
+            "Test.java:17: [NullAway] inference failure: type variable T is constrained to be @Nullable, "
+                + "but its upper bound requires it to be @NonNull",
+            "Test.java:20: [NullAway] inference failure: type variable S is constrained to be @Nullable, "
+                + "but its upper bound requires it to be @NonNull",
+            "Test.java:23: [NullAway] inference failure: type variable S is constrained to be @Nullable, "
+                + "but its upper bound requires it to be @NonNull");
+  }
+
+  @Test
   public void inferenceUsesCompletedArgumentDataflowWithoutLibraryModels() {
     makeHelper()
         .addSourceLines(
