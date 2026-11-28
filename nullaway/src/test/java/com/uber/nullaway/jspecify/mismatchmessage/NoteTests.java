@@ -6,7 +6,7 @@ import org.junit.Test;
  * A {@code note:} line says where the source takes a nullness its printed form does not show: the
  * upper bound an unbounded or lower-bounded wildcard takes from its type parameter, or the type
  * parameter a captured wildcard instantiates. It prints the class the wildcard is a type argument
- * of, with the other type arguments that hold a wildcard or a type argument of their own written as
+ * of, with every other type argument whose printed form contains {@code ?} or {@code <} written as
  * {@code ...}. A source that prints its own nullness gets no note.
  */
 public class NoteTests extends MismatchMessageTestBase {

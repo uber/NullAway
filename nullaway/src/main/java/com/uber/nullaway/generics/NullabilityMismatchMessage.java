@@ -95,9 +95,10 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>A note explains itself in the entities the message already shows. Where the source wildcard is
  * marked on a printed type, the type the reader wrote or the {@code source supertype} line, the
- * note prints the class the wildcard is a type argument of and names the type parameter the
- * wildcard takes its bound from. Every other type argument of that class that is or holds a
- * wildcard or a type argument of its own is printed as {@code ...}, so the one {@code ?} printed is
+ * note prints the class the wildcard is a type argument of, names the type parameter the wildcard
+ * takes its upper bound from, and states that bound with the class's other type arguments
+ * substituted. Every other type argument whose printed form contains {@code ?} or {@code <}, such
+ * as a wildcard or a parameterized type, is printed as {@code ...}, so the one {@code ?} printed is
  * the wildcard meant and a long type is not repeated. Where it is marked on neither, as below the
  * root of a supertype view, the type parameter belongs to a declaration this message never prints,
  * and the note states the bound and stops. Where the node is one a side does not print, as with the
@@ -156,7 +157,7 @@ final class NullabilityMismatchMessage {
   private static final String SOURCE_LABEL = "source";
 
   /** The key of the line that prints the supertype of the source type the check compared. */
-  private static final String VIEWED_SOURCE_LABEL = "source supertype";
+  private static final String SOURCE_SUPERTYPE_LABEL = "source supertype";
 
   /**
    * The key of the line that prints the target type, and of the target node in a numbered entry.
@@ -228,12 +229,12 @@ final class NullabilityMismatchMessage {
       printedView = viewedSource;
       // a node the check compared is at no position of the type the reader wrote, so the view of
       // it the check did compare is printed too and carries the carets
-      labelWidth = VIEWED_SOURCE_LABEL.length();
+      labelWidth = SOURCE_SUPERTYPE_LABEL.length();
       message.append(
           markedTypeLines(SOURCE_LABEL, labelWidth, sourceType, List.of(), numbered).lines());
       message.append(
           markedTypeLines(
-                  VIEWED_SOURCE_LABEL,
+                  SOURCE_SUPERTYPE_LABEL,
                   labelWidth,
                   viewedSource,
                   carets(listed, mismatch -> printedViewCaret(mismatch, viewedSource)),
@@ -634,7 +635,8 @@ final class NullabilityMismatchMessage {
       // no type parameter this message prints stands behind the bound: the wildcard sits at no
       // position of a printed type, as below the root of a supertype view (#2197), or the variable
       // it instantiates has no named owner. The note says what the bound is and leaves where it
-      // came from alone. "in the source" says which ? is meant, since two printed types carry one
+      // came from alone. "in the source" tells it from a wildcard of the target; below the root the
+      // ? itself is in a declaration this message does not print
       return String.format(
           "%s in the source%s %s (JLS 5.1.10)",
           source,
@@ -696,9 +698,9 @@ final class NullabilityMismatchMessage {
 
   /**
    * Prints {@code holder} with its type argument at {@code index} in full, and as {@code ...} every
-   * other type argument that is or holds a wildcard or a type argument of its own, as {@code
-   * BiFunction<String, ?, ...>}. So the one {@code ?} printed is the wildcard a note means, and a
-   * long type the {@code source} line already prints is not repeated.
+   * other type argument whose printed form contains {@code ?} or {@code <}, such as a wildcard or a
+   * parameterized type, as {@code BiFunction<String, ?, ...>}. So the one {@code ?} printed is the
+   * wildcard a note means, and a long type the {@code source} line already prints is not repeated.
    */
   private String withOtherTypeArgumentsElided(Type.ClassType holder, int index) {
     List<Type> typeArguments = holder.getTypeArguments();
