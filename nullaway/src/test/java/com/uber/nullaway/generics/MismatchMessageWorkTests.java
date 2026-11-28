@@ -55,6 +55,34 @@ import java.util.stream.Stream;
   }
 
   @Test
+  public void aParameterOrFieldSourceCostsNoWalk() {
+    List<String> walks =
+        walksWhileCompiling(
+            """
+            import java.util.Collection;
+            import java.util.List;
+            import org.jspecify.annotations.NullMarked;
+            @NullMarked
+            class Test {
+              List<?> field = List.of();
+              static void take(Collection<? extends Object> c) {}
+              void parameter(List<?> l) {
+                // BUG: Diagnostic contains: fix: declare l as List<? extends Object>
+                take(l);
+              }
+              void field() {
+                // BUG: Diagnostic contains: fix: declare field as List<? extends Object>
+                take(field);
+              }
+            }
+            """);
+    assertWithMessage(
+            "only a local variable gets an edit, so a parameter or a field source is never looked up")
+        .that(walks)
+        .isEmpty();
+  }
+
+  @Test
   public void aMismatchInAnExcludedNestedClassCostsNoWalk() {
     List<String> walks =
         walksWhileCompiling(
