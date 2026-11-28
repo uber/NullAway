@@ -1776,6 +1776,9 @@ public final class GenericsChecks {
    * In the context of generic method inference, generate constraints for a pseudo-assignment
    * (parameter passing or return).
    *
+   * <p>After a contradiction, follow conditional branches and lambda return expressions to register
+   * method references that share the failed inference result.
+   *
    * @param state the visitor state
    * @param solver the constraint solver
    * @param allCalls the sites that share this inference result. Constraint generation adds nested
@@ -1800,25 +1803,7 @@ public final class GenericsChecks {
         NullabilityUtil.stripParensAndUpdateTreePath(rhsExpr, state);
     rhsExpr = exprTreeAndState.expr();
     state = exprTreeAndState.state();
-    if (isCallNeedingInference(rhsExpr)) {
-      if (solver.hasDeferredFailure()) {
-        // Leave this subtree to the nested call's own inference.
-        // Nested calls reached before the contradiction still share the enclosing failure (#2198).
-        return;
-      }
-      allCalls.add(rhsExpr);
-      generateConstraintsForCall(
-          state,
-          state.getPath(),
-          lhsType,
-          false,
-          solver,
-          rhsExpr,
-          getExecutableTypeForInference(rhsExpr, state.getPath(), state, calledFromDataflow),
-          allCalls,
-          polyNullContexts,
-          calledFromDataflow);
-    } else if (rhsExpr instanceof ConditionalExpressionTree conditionalExpressionTree) {
+    if (rhsExpr instanceof ConditionalExpressionTree conditionalExpressionTree) {
       // generate constraints for both the true and false sub-expressions of the conditional
       // expression
       ExpressionTree trueExpression = conditionalExpressionTree.getTrueExpression();
@@ -1854,6 +1839,23 @@ public final class GenericsChecks {
     } else if (rhsExpr instanceof MemberReferenceTree memberReferenceTree) {
       handleMethodRefInGenericMethodInference(
           state, solver, lhsType, memberReferenceTree, allCalls);
+    } else if (solver.hasDeferredFailure()) {
+      // Type refinement here can run dataflow again for each enclosing lambda. Leave nested calls
+      // to their own inference. Calls already registered still share the enclosing failure (#2198).
+      return;
+    } else if (isCallNeedingInference(rhsExpr)) {
+      allCalls.add(rhsExpr);
+      generateConstraintsForCall(
+          state,
+          state.getPath(),
+          lhsType,
+          false,
+          solver,
+          rhsExpr,
+          getExecutableTypeForInference(rhsExpr, state.getPath(), state, calledFromDataflow),
+          allCalls,
+          polyNullContexts,
+          calledFromDataflow);
     } else { // all other cases
       Type argumentType = getTreeType(rhsExpr, state, calledFromDataflow);
       if (argumentType == null) {
@@ -1868,6 +1870,8 @@ public final class GenericsChecks {
 
   /**
    * Generates constraints for the parameter types and return expressions of a lambda argument.
+   *
+   * <p>After a contradiction, looks only for dependent method references in the return expressions.
    *
    * <p>Implicit parameter types come from the ground target's descriptor while generating body
    * constraints. Keep them separate from cached inference results, and restore the enclosing
@@ -1915,17 +1919,16 @@ public final class GenericsChecks {
     Map<Symbol, Type> previousParameterTypes = lambdaParameterTypesForInference;
     try {
       if (((JCTree.JCLambda) lambda).paramKind == JCTree.JCLambda.ParameterKind.IMPLICIT) {
-        // If we have implicitly-typed lambda parameters, update the
-        // lambdaParameterTypesForInference map to have entries for these parameters, with types
-        // based on the parameter types in fiMethodTypeAsMember
-        Map<Symbol, Type> parameterTypes = new LinkedHashMap<>(previousParameterTypes);
-        var params = lambda.getParameters();
-        var fiParameterTypes = fiMethodTypeAsMember.getParameterTypes();
-        for (int i = 0; i < params.size(); i++) {
-          parameterTypes.put(
-              castToNonNull(ASTHelpers.getSymbol(params.get(i))), fiParameterTypes.get(i));
+        if (!solver.hasDeferredFailure()) {
+          Map<Symbol, Type> parameterTypes = new LinkedHashMap<>(previousParameterTypes);
+          var params = lambda.getParameters();
+          var fiParameterTypes = fiMethodTypeAsMember.getParameterTypes();
+          for (int i = 0; i < params.size(); i++) {
+            parameterTypes.put(
+                castToNonNull(ASTHelpers.getSymbol(params.get(i))), fiParameterTypes.get(i));
+          }
+          lambdaParameterTypesForInference = parameterTypes;
         }
-        lambdaParameterTypesForInference = parameterTypes;
       } else {
         // An explicitly typed parameter must accept every argument of the functional interface
         // method, as a referenced method's parameter must in
@@ -1934,7 +1937,7 @@ public final class GenericsChecks {
         // the parameter itself.
         var params = lambda.getParameters();
         var fiParameterTypes = fiMethodTypeAsMember.getParameterTypes();
-        for (int i = 0; i < params.size(); i++) {
+        for (int i = 0; i < params.size() && !solver.hasDeferredFailure(); i++) {
           Type parameterType = getTreeType(params.get(i), state);
           if (parameterType != null) {
             solver.addSubtypeConstraint(
@@ -2020,6 +2023,9 @@ public final class GenericsChecks {
     if (allCalls != null
         && (!inferenceVariables.isEmpty() || solver.containsInferenceVariable(groundTargetType))) {
       allCalls.add(memberReferenceTree);
+    }
+    if (solver.hasDeferredFailure()) {
+      return;
     }
     GenericsUtils.processMethodRefTypeRelations(
         this,

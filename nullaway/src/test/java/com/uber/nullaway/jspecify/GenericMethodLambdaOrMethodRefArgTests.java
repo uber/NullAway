@@ -599,6 +599,8 @@ public class GenericMethodLambdaOrMethodRefArgTests extends NullAwayTestsBase {
               static <T> void refFirst(Function<@Nullable String, Box<T>> f, Supplier<T> s) {}
               static <T> void refLast(Supplier<T> s, Function<@Nullable String, Box<T>> f) {}
               static <T> void independentRefLast(Supplier<T> s, Function<@Nullable String, Box<String>> f) {}
+              static <T> void returnedRefLast(Supplier<T> s,
+                  Function<String, Function<@Nullable String, Box<T>>> f) {}
               static <T, S> void boxLast(Supplier<T> s, Box<S> box) {}
               static <S> Box<@Nullable String> makeBox(Function<@Nullable String, Box<S>> f) {
                 return new Box<>();
@@ -633,6 +635,18 @@ public class GenericMethodLambdaOrMethodRefArgTests extends NullAwayTestsBase {
                 independentRefLast(Test::nullableValue,
                     // BUG: Diagnostic contains: parameter value of referenced method is @NonNull
                     Test::fixedBox);
+              }
+
+              void dependentReferenceReturnedByBlockLambda() {
+                // BUG: Diagnostic contains: inference failure
+                returnedRefLast(Test::nullableValue,
+                    (String unused) -> { return (Test::fixedBox); });
+              }
+
+              void dependentReferencesReturnedByConditionalLambda(boolean condition) {
+                // BUG: Diagnostic contains: inference failure
+                returnedRefLast(Test::nullableValue,
+                    unused -> condition ? (Test::fixedBox) : (Test::box));
               }
 
               void referenceInNestedCallLast() {
