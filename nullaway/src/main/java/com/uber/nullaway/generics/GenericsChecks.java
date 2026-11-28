@@ -4646,8 +4646,8 @@ public final class GenericsChecks {
   }
 
   /**
-   * Clears the inference caches. Call after each CompilationUnit; otherwise the caches keep trees
-   * alive and leak memory.
+   * Clears the inference caches and the index of local variable declarations. Call after each
+   * CompilationUnit; otherwise they keep trees alive and leak memory.
    */
   public void clearCache() {
     inferenceResultsBySite.clear();

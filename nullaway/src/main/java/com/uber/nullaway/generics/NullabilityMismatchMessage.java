@@ -107,12 +107,11 @@ import org.jspecify.annotations.Nullable;
  * candidate is checked before it is printed: it is passed to the predicate that rejected the
  * assignment, and it has to print as Java a reader could write, since a type the check accepts may
  * still print {@code capture of ?}. Where the declaration is a local variable of the compilation
- * unit being analyzed, other than a pattern, resource, or exception variable, writes its type out
- * before the name, and declares no other variable, the line comes with an Error Prone fix that
- * makes the edit, except in a run that suggests suppressions, which asks for the suppression
- * instead. A parameter or a field gets the line without the edit: its type is a contract that
- * callers, overriders, and other assignments rely on, and the check that accepts the rewrite
- * consults none of them.
+ * unit being analyzed, other than a pattern or resource variable, writes its type out before the
+ * name, and declares no other variable, the line comes with an Error Prone fix that makes the edit,
+ * except in a run that suggests suppressions, which asks for the suppression instead. A parameter
+ * or a field gets the line without the edit: its type is a contract that callers, overriders, and
+ * other assignments rely on, and the check that accepts the rewrite consults none of them.
  *
  * <p>The two candidates differ in what they presume. Writing an explicit bound on a wildcard the
  * source declaration already writes is a mechanical fix of that wildcard, so it is offered wherever
@@ -278,9 +277,8 @@ final class NullabilityMismatchMessage {
   /**
    * Appends the {@code fix:} line that declares {@code variable} with {@code type}, and adds the
    * edit to {@code fixes} where {@code variable} is a local variable of the compilation unit being
-   * analyzed, other than a pattern, resource, or exception variable, its declaration writes its
-   * type out before the name and declares no other variable, and the run does not suggest
-   * suppressions.
+   * analyzed, other than a pattern or resource variable, its declaration writes its type out before
+   * the name and declares no other variable, and the run does not suggest suppressions.
    */
   private void appendFix(
       StringBuilder message, List<SuggestedFix> fixes, Symbol.VarSymbol variable, Type type) {

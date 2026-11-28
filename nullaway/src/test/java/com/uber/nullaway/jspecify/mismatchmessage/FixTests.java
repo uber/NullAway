@@ -13,8 +13,9 @@ import org.junit.rules.TemporaryFolder;
 
 /**
  * A {@code fix:} line comes with an Error Prone fix that rewrites the type the named declaration
- * writes, where that declaration is a local variable of the compilation unit being analyzed, writes
- * its type out, and declares no other variable, and the run does not suggest suppressions.
+ * writes, where that declaration is a local variable of the compilation unit being analyzed, other
+ * than a pattern or resource variable, writes its type out before the name, and declares no other
+ * variable, and the run does not suggest suppressions.
  */
 public class FixTests {
 
@@ -46,10 +47,14 @@ public class FixTests {
               static List<@Nullable String> get() {
                 throw new RuntimeException();
               }
+              static List<?> make() {
+                throw new RuntimeException();
+              }
               void assignment() {
                 List<String> l = get();
               }
-              Collection<Object> argument(List<?> list) {
+              Collection<Object> argument() {
+                List<?> list = make();
                 List<Object> result = new ArrayList<>();
                 result.addAll(list);
                 return result;
@@ -69,12 +74,16 @@ public class FixTests {
               static List<@Nullable String> get() {
                 throw new RuntimeException();
               }
+              static List<?> make() {
+                throw new RuntimeException();
+              }
               void assignment() {
                 @SuppressWarnings("NullAway")
                 List<String> l = get();
               }
               @SuppressWarnings("NullAway")
-              Collection<Object> argument(List<?> list) {
+              Collection<Object> argument() {
+                List<?> list = make();
                 List<Object> result = new ArrayList<>();
                 result.addAll(list);
                 return result;
@@ -95,6 +104,7 @@ public class FixTests {
             import java.util.List;
             import java.util.Map;
             import org.jspecify.annotations.NullMarked;
+            import org.jspecify.annotations.Nullable;
             @NullMarked
             class Test {
               interface I {
@@ -103,6 +113,14 @@ public class FixTests {
               static void take(Collection<? extends Object> c) {}
               static void takeMap(Map<? extends Object, String> m) {}
               static List<?> make() {
+                throw new RuntimeException();
+              }
+              interface Resource<T extends @Nullable Object> extends AutoCloseable {
+                @Override
+                void close();
+              }
+              static void takeResource(Resource<? extends Object> r) {}
+              static Resource<?> open() {
                 throw new RuntimeException();
               }
               public Map<?, String> field = new HashMap<>();
@@ -117,6 +135,16 @@ public class FixTests {
               }
               void fieldRead() {
                 takeMap(field);
+              }
+              void pattern(Object o) {
+                if (o instanceof List<?> l) {
+                  take(l);
+                }
+              }
+              void resource() {
+                try (Resource<?> r = open()) {
+                  takeResource(r);
+                }
               }
               void local() {
                 List<?> l = make();
@@ -132,6 +160,7 @@ public class FixTests {
             import java.util.List;
             import java.util.Map;
             import org.jspecify.annotations.NullMarked;
+            import org.jspecify.annotations.Nullable;
             @NullMarked
             class Test {
               interface I {
@@ -140,6 +169,14 @@ public class FixTests {
               static void take(Collection<? extends Object> c) {}
               static void takeMap(Map<? extends Object, String> m) {}
               static List<?> make() {
+                throw new RuntimeException();
+              }
+              interface Resource<T extends @Nullable Object> extends AutoCloseable {
+                @Override
+                void close();
+              }
+              static void takeResource(Resource<? extends Object> r) {}
+              static Resource<?> open() {
                 throw new RuntimeException();
               }
               public Map<?, String> field = new HashMap<>();
@@ -154,6 +191,16 @@ public class FixTests {
               }
               void fieldRead() {
                 takeMap(field);
+              }
+              void pattern(Object o) {
+                if (o instanceof List<?> l) {
+                  take(l);
+                }
+              }
+              void resource() {
+                try (Resource<?> r = open()) {
+                  takeResource(r);
+                }
               }
               void local() {
                 List<? extends Object> l = make();

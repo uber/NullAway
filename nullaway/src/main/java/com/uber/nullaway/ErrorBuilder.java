@@ -219,8 +219,8 @@ public class ErrorBuilder {
       @Nullable Symbol nonNullTarget,
       @Nullable ExpressionTree nullableExpression) {
     Description.Builder builder = descriptionBuilder.setMessage(errorMessage.message);
-    // Mildly expensive state.getPath() traversal, occurs only once per potentially
-    // reported error.
+    // Mildly expensive state.getPath() traversal. A reporter whose message costs more to build,
+    // as for a generic nullability mismatch, runs it once more before building the message.
     if (isSuppressed(errorMessage.messageType, state)) {
       return Description.NO_MATCH;
     }
