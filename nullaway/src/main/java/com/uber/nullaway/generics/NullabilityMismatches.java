@@ -99,8 +99,11 @@ final class NullabilityMismatches {
    * the comparison went below a bound the printer does not show, and {@code node} is the wildcard
    * at {@code path} that hides it, which is where a caret goes for everything below. {@code
    * DECLARED}: the check views {@code node}, the written class at {@code path}, as a supertype, and
-   * the comparison stands at {@code declared} in the supertype that class declares. {@code LOST}:
-   * the comparison reached a node the written type does not hold.
+   * the comparison stands at {@code declared} in the supertype that class declares; a view of a
+   * class inside that supertype goes on in that class's own supertype, and a comparison that goes
+   * on below a type variable of the written class goes on from the type argument written for it, as
+   * a {@code LOCATED} track. {@code LOST}: the comparison reached a node the written type does not
+   * hold.
    *
    * @param declared the node of the declared supertype where the comparison stands, for {@code
    *     DECLARED} only

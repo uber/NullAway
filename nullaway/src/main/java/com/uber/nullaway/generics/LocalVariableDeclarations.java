@@ -20,7 +20,8 @@ import javax.lang.model.element.ElementKind;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Finds the declaration of a local variable of the compilation unit being analyzed.
+ * Finds the declaration of a local variable of the compilation unit being analyzed. A pattern,
+ * resource, or exception variable is not one: javac gives each its own element kind.
  *
  * <p>The first lookup in a compilation unit walks it once and indexes every local variable
  * declaration it holds; later lookups in the same unit read the index, so a unit with many
