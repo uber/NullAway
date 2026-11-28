@@ -500,9 +500,63 @@ public class FixTests {
                 take(first);
                 take(second);
               }
+              void loop() {
+                for (List<?> first = new ArrayList<>(), second = first; ; ) {
+                  take(first);
+                }
+              }
+              void oldStyleCase(int k) {
+                switch (k) {
+                  case 1:
+                    List<?> first = new ArrayList<>(), second = new ArrayList<>();
+                    take(first);
+                    break;
+                  default:
+                }
+              }
+              void besideSeveral() {
+                List<?> first = new ArrayList<>(), second = new ArrayList<>();
+                List<?> alone = first;
+                take(alone);
+              }
             }
             """)
-        .expectUnchanged()
+        .addOutputLines(
+            "Test.java",
+            """
+            import java.util.ArrayList;
+            import java.util.Collection;
+            import java.util.List;
+            import org.jspecify.annotations.NullMarked;
+            @NullMarked
+            class Test {
+              static void take(Collection<? extends Object> c) {}
+              void several() {
+                List<?> first = new ArrayList<>(), second = new ArrayList<>();
+                take(first);
+                take(second);
+              }
+              void loop() {
+                for (List<?> first = new ArrayList<>(), second = first; ; ) {
+                  take(first);
+                }
+              }
+              void oldStyleCase(int k) {
+                switch (k) {
+                  case 1:
+                    List<?> first = new ArrayList<>(), second = new ArrayList<>();
+                    take(first);
+                    break;
+                  default:
+                }
+              }
+              void besideSeveral() {
+                List<?> first = new ArrayList<>(), second = new ArrayList<>();
+                List<? extends Object> alone = first;
+                take(alone);
+              }
+            }
+            """)
         .doTest();
   }
 }

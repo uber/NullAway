@@ -1,14 +1,18 @@
 package com.uber.nullaway.generics;
 
 import com.google.common.annotations.VisibleForTesting;
+import com.google.common.collect.Sets;
 import com.google.errorprone.util.ASTHelpers;
 import com.sun.source.tree.CompilationUnitTree;
+import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
 import com.sun.tools.javac.code.Symbol;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 import javax.lang.model.element.ElementKind;
 import org.jspecify.annotations.Nullable;
@@ -18,8 +22,9 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>The first lookup in a compilation unit walks it once and indexes every local variable
  * declaration it holds; later lookups in the same unit read the index, so a unit with many
- * diagnostics is walked once rather than once per diagnostic. {@link #clear} drops the index, which
- * otherwise keeps the trees of the unit alive.
+ * diagnostics is walked once rather than once per diagnostic. The same walk notes the declarations
+ * that share their type tree with another variable, as each variable of {@code List<?> a, b;} does.
+ * {@link #clear} drops the index, which otherwise keeps the trees of the unit alive.
  */
 final class LocalVariableDeclarations {
 
@@ -33,6 +38,12 @@ final class LocalVariableDeclarations {
   private @Nullable CompilationUnitTree unit;
 
   private final Map<Symbol, TreePath> paths = new HashMap<>();
+
+  /** The first variable declared with each type tree of the indexed unit. */
+  private final IdentityHashMap<Tree, VariableTree> firstByTypeTree = new IdentityHashMap<>();
+
+  /** The declarations of the indexed unit whose type tree another variable also has. */
+  private final Set<VariableTree> sharingTypeTree = Sets.newIdentityHashSet();
 
   /**
    * Returns the path to the declaration of {@code variable} in {@code compilationUnit}, or {@code
@@ -48,10 +59,20 @@ final class LocalVariableDeclarations {
     return paths.get(variable);
   }
 
+  /**
+   * Whether {@code declaration}, a local variable declaration of the compilation unit last passed
+   * to {@link #find}, shares its type tree with another variable.
+   */
+  boolean sharesTypeTree(VariableTree declaration) {
+    return sharingTypeTree.contains(declaration);
+  }
+
   /** Forgets the indexed compilation unit. */
   void clear() {
     unit = null;
     paths.clear();
+    firstByTypeTree.clear();
+    sharingTypeTree.clear();
   }
 
   private void index(CompilationUnitTree compilationUnit) {
@@ -59,7 +80,7 @@ final class LocalVariableDeclarations {
     if (listener != null) {
       listener.accept(compilationUnit);
     }
-    paths.clear();
+    clear();
     unit = compilationUnit;
     new TreePathScanner<@Nullable Void, @Nullable Void>() {
       @Override
@@ -67,6 +88,14 @@ final class LocalVariableDeclarations {
         Symbol symbol = ASTHelpers.getSymbol(variable);
         if (symbol != null && symbol.getKind() == ElementKind.LOCAL_VARIABLE) {
           paths.put(symbol, getCurrentPath());
+          Tree typeTree = variable.getType();
+          if (typeTree != null) {
+            VariableTree first = firstByTypeTree.putIfAbsent(typeTree, variable);
+            if (first != null) {
+              sharingTypeTree.add(first);
+              sharingTypeTree.add(variable);
+            }
+          }
         }
         return super.visitVariable(variable, null);
       }

@@ -178,6 +178,57 @@ public class ViewedSourceTests extends MismatchMessageTestBase {
   }
 
   @Test
+  public void aViewNestedInADeclaredSupertypeStillReachesTheWrittenArgument() {
+    assertMessages(
+        Map.of(
+            "PASSED",
+            """
+            incompatible nullability in Base type argument B -> wildcard upper bound -> List type argument E: source has @Nullable String where target requires String
+                source: Sub<@Nullable String>
+                            ^^^^^^^^^^^^^^^^
+                target: Base<? extends List<String>>
+                                            ^^^^^^
+            """,
+            "BELOW_ANNOTATED",
+            """
+            incompatible nullability in Base type argument B -> wildcard upper bound -> List type argument E -> List type argument E: source has @Nullable String where target requires String
+                source: Annotated<List<@Nullable String>>
+                                       ^^^^^^^^^^^^^^^^
+                target: Base<? extends List<@Nullable List<String>>>
+                                                           ^^^^^^
+            """,
+            "WRITTEN",
+            """
+            incompatible nullability in Base type argument B -> wildcard upper bound -> List type argument E: source has @Nullable String where target requires String
+                source:           Strings
+                source viewed as: Base<ArrayList<@Nullable String>>
+                                                 ^^^^^^^^^^^^^^^^
+                target:           Base<? extends List<String>>
+                                                      ^^^^^^
+            """),
+        """
+        interface Base<B extends @Nullable Object> {}
+        static final class Sub<T extends @Nullable Object> implements Base<ArrayList<T>> {}
+        static final class Strings implements Base<ArrayList<@Nullable String>> {}
+        static void take(Base<? extends List<String>> b) {}
+        void passed(Sub<@Nullable String> s) {
+          // BUG: Diagnostic matches: PASSED
+          take(s);
+        }
+        static final class Annotated<A extends @Nullable Object> implements Base<List<@Nullable A>> {}
+        static void takeNested(Base<? extends List<@Nullable List<String>>> b) {}
+        void belowAnnotated(Annotated<List<@Nullable String>> a) {
+          // BUG: Diagnostic matches: BELOW_ANNOTATED
+          takeNested(a);
+        }
+        void written(Strings s) {
+          // BUG: Diagnostic matches: WRITTEN
+          take(s);
+        }
+        """);
+  }
+
+  @Test
   public void eachComponentOfAnIntersectionTargetIsComparedUnderItsOwnView() {
     assertMessage(
         """

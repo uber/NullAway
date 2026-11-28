@@ -21,10 +21,9 @@ public class MismatchMessageWorkTests {
   public void oneWalkOfTheCompilationUnitServesEveryLocalFix() {
     List<String> walks =
         walksWhileCompiling(
-"""
+            """
             import java.util.Collection;
             import java.util.List;
-import java.util.stream.Stream;
             import org.jspecify.annotations.NullMarked;
             @NullMarked
             class Test {
@@ -86,10 +85,9 @@ import java.util.stream.Stream;
   public void aMismatchInAnExcludedNestedClassCostsNoWalk() {
     List<String> walks =
         walksWhileCompiling(
-"""
+            """
             import java.util.Collection;
             import java.util.List;
-import java.util.stream.Stream;
             import org.jspecify.annotations.NullMarked;
             @NullMarked
             class Test {

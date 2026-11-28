@@ -240,21 +240,29 @@ final class NullabilityMismatches {
 
   /**
    * Returns {@code track} for a comparison that views {@code rhs}, the node {@code track} stands
-   * at, as {@code rhsView}: where that is another class, the comparison goes on in the supertype
-   * the written class declares.
+   * at, as {@code rhsView}: where that is another class, the comparison goes on in the supertype of
+   * {@code rhsView}'s class that the written class declares. A track that stands in a declared
+   * supertype at a node of the class of {@code rhs} goes on in that node's own supertype, so a view
+   * nested inside another, as {@code ArrayList<T>} viewed as {@code List} inside {@code Sub<T>
+   * implements Base<ArrayList<T>>}, still reaches the type argument the reader wrote.
    */
   private Track viewedAs(Track track, Type rhs, Type rhsView) {
-    if (track.state() != Track.State.LOCATED
-        || !(track.node() instanceof Type.ClassType written)
-        || !written.tsym.equals(rhs.tsym)
-        || written.tsym.equals(rhsView.tsym)
-        || !(rhsView.tsym instanceof Symbol.ClassSymbol viewClass)) {
+    if (rhs.tsym.equals(rhsView.tsym) || !(rhsView.tsym instanceof Symbol.ClassSymbol viewClass)) {
       return track;
     }
-    Type declared = TypeSubstitutionUtils.asSuper(types, written.tsym.type, viewClass, config);
-    return declared == null
+    Type declared =
+        switch (track.state()) {
+          case LOCATED -> track.node() instanceof Type.ClassType written ? written.tsym.type : null;
+          case DECLARED -> track.declared();
+          case HIDDEN, LOST -> null;
+        };
+    if (declared == null || !declared.tsym.equals(rhs.tsym)) {
+      return track;
+    }
+    Type view = TypeSubstitutionUtils.asSuper(types, declared, viewClass, config);
+    return view == null
         ? Track.lost(track) // diff-coverage: ignore -- a view is a supertype
-        : new Track(Track.State.DECLARED, written, track.path(), declared);
+        : new Track(Track.State.DECLARED, track.node(), track.path(), view);
   }
 
   /** Steps into type argument {@code index} of {@code lhs} and of {@code rhsView}. */
@@ -494,10 +502,19 @@ final class NullabilityMismatches {
   /**
    * Follows {@code step} in the supertype the written class of {@code track} declares. Where the
    * step reaches one of the class's own type variables, written without an annotation, the view
-   * holds the written type argument for it, and the track is located there.
+   * holds the written type argument for it, and the track is located there. A type variable written
+   * with an annotation, as in {@code Base<List<@Nullable T>>}, keeps the track in the declared
+   * supertype, since the annotation is not written at the argument; a step below it goes on from
+   * the written type argument.
    */
   private static Track followDeclared(Track track, Step step) {
     Type declared = castToNonNull(track.declared());
+    if (declared instanceof Type.TypeVar typeVariable && !(declared instanceof Type.CapturedType)) {
+      Track written = writtenArgumentFor(typeVariable, (Type.ClassType) track.node(), track.path());
+      if (written != null) {
+        return follow(written, step);
+      }
+    }
     Type child =
         switch (step.kind()) {
           case TYPE_ARGUMENT ->

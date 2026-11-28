@@ -11,7 +11,6 @@ import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
-import com.sun.source.util.TreeScanner;
 import com.sun.tools.javac.code.Attribute;
 import com.sun.tools.javac.code.BoundKind;
 import com.sun.tools.javac.code.Symbol;
@@ -303,7 +302,7 @@ final class NullabilityMismatchMessage {
     if (typeTree == null || ASTHelpers.hasImplicitType(declaration, state)) {
       return; // diff-coverage: ignore -- javac versions differ in whether var gets a type tree
     }
-    if (sharesTypeTree(declarationPath)) {
+    if (checks.localVariableDeclarations().sharesTypeTree(declaration)) {
       return;
     }
     SuggestedFix.Builder fix = SuggestedFix.builder();
@@ -311,29 +310,6 @@ final class NullabilityMismatchMessage {
         GenericTypePrettyPrintingVisitor.printForFix(
             type, state.withPath(declarationPath), fix, hasNullableModifier(declaration));
     fixes.add(fix.replace(typeTree, printed).build());
-  }
-
-  /**
-   * Whether the declaration at {@code declarationPath} shares its type tree with another variable,
-   * as each variable of {@code List<?> a, b;} does.
-   */
-  private static boolean sharesTypeTree(TreePath declarationPath) {
-    VariableTree declaration = (VariableTree) declarationPath.getLeaf();
-    Tree typeTree = declaration.getType();
-    Boolean shared =
-        new TreeScanner<Boolean, @Nullable Void>() {
-          @Override
-          public Boolean visitVariable(VariableTree variable, @Nullable Void unused) {
-            return (variable != declaration && variable.getType() == typeTree)
-                || Boolean.TRUE.equals(super.visitVariable(variable, null));
-          }
-
-          @Override
-          public Boolean reduce(@Nullable Boolean left, @Nullable Boolean right) {
-            return Boolean.TRUE.equals(left) || Boolean.TRUE.equals(right);
-          }
-        }.scan(declarationPath.getParentPath().getLeaf(), null);
-    return Boolean.TRUE.equals(shared);
   }
 
   /**
