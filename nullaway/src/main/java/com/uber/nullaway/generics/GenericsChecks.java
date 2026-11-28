@@ -1920,6 +1920,9 @@ public final class GenericsChecks {
     try {
       if (((JCTree.JCLambda) lambda).paramKind == JCTree.JCLambda.ParameterKind.IMPLICIT) {
         if (!solver.hasDeferredFailure()) {
+          // If we have implicitly-typed lambda parameters, update the
+          // lambdaParameterTypesForInference map to have entries for these parameters, with types
+          // based on the parameter types in fiMethodTypeAsMember
           Map<Symbol, Type> parameterTypes = new LinkedHashMap<>(previousParameterTypes);
           var params = lambda.getParameters();
           var fiParameterTypes = fiMethodTypeAsMember.getParameterTypes();
