@@ -42,7 +42,7 @@ import org.jspecify.annotations.Nullable;
  *                 ^
  *     target: Map&lt;? extends Object, String&gt;
  *                           ^^^^^^
- *     note: the unbounded wildcard ? in Map&lt;?, String&gt; has the upper bound of type parameter K of Map, which is @Nullable Object (JLS 5.1.10)
+ *     note: the unbounded wildcard ? in Map&lt;?, String&gt; has no upper bound of its own; its upper bound is the bound of type parameter K of Map, which is @Nullable Object (JLS 5.1.10)
  *     possible fix: declare m as Map&lt;? extends Object, String&gt;
  * </pre>
  *
@@ -621,41 +621,45 @@ final class NullabilityMismatchMessage {
             ? reachingStep.formal()
             : null;
     Symbol.ClassSymbol owner = typeVariableOwner(formalTypeVariable);
-    String upperBound =
-        GenericsChecks.prettyTypeForError(
-            GenericsUtils.wildcardUpperBound(wildcard, state, config, handler), state);
-    boolean unbounded = wildcard.kind == BoundKind.UNBOUND;
     String source =
-        unbounded
+        wildcard.kind == BoundKind.UNBOUND
             ? "the unbounded wildcard ?"
             : "the wildcard ? super " + GenericsChecks.prettyTypeForError(wildcard.type, state);
-    String hasBound =
-        unbounded ? " has the upper bound" : " has no upper bound of its own; its upper bound is";
+    String hasBound = " has no upper bound of its own; its upper bound is";
     if (formalTypeVariable == null || owner == null || caret == null || reachingStep == null) {
       // no type parameter this message prints stands behind the bound: the wildcard sits at no
       // position of a printed type, as below the root of a supertype view (#2197), or the variable
       // it instantiates has no named owner. The note says what the bound is and leaves where it
       // came from alone. "in the source" says which ? is meant, since two printed types carry one
-      return String.format("%s in the source%s %s (JLS 5.1.10)", source, hasBound, upperBound);
+      return String.format(
+          "%s in the source%s %s (JLS 5.1.10)",
+          source,
+          hasBound,
+          GenericsChecks.prettyTypeForError(
+              GenericsUtils.wildcardUpperBound(wildcard, state, config, handler), state));
     }
     // the class the wildcard is a type argument of, printed so the reader can find that ?
     Type holder =
         printed == null
             ? null // diff-coverage: ignore -- a caret is placed only on a printed type
             : nodeAt(printed, caret.steps().subList(0, caret.steps().size() - 1));
-    String in =
-        holder instanceof Type.ClassType holderClass
-            ? " in " + withOtherTypeArgumentsElided(holderClass, reachingStep.index())
-            : ""; // diff-coverage: ignore -- the caret path reaches the wildcard through its class
+    if (!(holder instanceof Type.ClassType holderClass)) {
+      return null; // diff-coverage: ignore -- the caret path reaches the wildcard through its class
+    }
+    // the bound of the type parameter with the other type arguments of the holder substituted, as
+    // capture conversion gives it: for Foo<A, B extends List<A>>, the ? of Foo<String, ?> has the
+    // upper bound List<String>
+    Type upperBound =
+        GenericsUtils.effectiveUpperBoundsForTypeArguments(holderClass, state, config, handler)
+            .get(reachingStep.index());
     return String.format(
-        "%s%s%s %s type parameter %s of %s, which is %s (JLS 5.1.10)",
+        "%s in %s%s the bound of type parameter %s of %s, which is %s (JLS 5.1.10)",
         source,
-        in,
+        withOtherTypeArgumentsElided(holderClass, reachingStep.index()),
         hasBound,
-        unbounded ? "of" : "the bound of",
         formalTypeVariable.tsym.getSimpleName(),
         owner.getSimpleName(),
-        upperBound);
+        GenericsChecks.prettyTypeForError(upperBound, state));
   }
 
   /**

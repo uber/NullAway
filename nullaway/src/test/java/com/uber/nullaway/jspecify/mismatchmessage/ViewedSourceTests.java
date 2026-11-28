@@ -281,7 +281,7 @@ public class ViewedSourceTests extends MismatchMessageTestBase {
                                             ^
                 target:           Base<? extends List<? extends Object>>
                                                                 ^^^^^^
-                note: the unbounded wildcard ? in List<?> has the upper bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
+                note: the unbounded wildcard ? in List<?> has no upper bound of its own; its upper bound is the bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
             """,
             "MAP",
             """
@@ -291,7 +291,7 @@ public class ViewedSourceTests extends MismatchMessageTestBase {
                                                    ^
                 target:           Base<? extends Map<String, ? extends Object>>
                                                                        ^^^^^^
-                note: the unbounded wildcard ? in Map<String, ?> has the upper bound of type parameter V of Map, which is @Nullable Object (JLS 5.1.10)
+                note: the unbounded wildcard ? in Map<String, ?> has no upper bound of its own; its upper bound is the bound of type parameter V of Map, which is @Nullable Object (JLS 5.1.10)
             """,
             "BELOW_ROOT",
             """
@@ -299,7 +299,7 @@ public class ViewedSourceTests extends MismatchMessageTestBase {
                 source: List<ListSub>
                 target: List<? extends Base<? extends List<? extends Object>>>
                                                                      ^^^^^^
-                note: the unbounded wildcard ? in the source has the upper bound @Nullable Object (JLS 5.1.10)
+                note: the unbounded wildcard ? in the source has no upper bound of its own; its upper bound is @Nullable Object (JLS 5.1.10)
             """),
         """
         static class Base<B> {}
@@ -332,7 +332,7 @@ public class ViewedSourceTests extends MismatchMessageTestBase {
                              ^
             target: Base<? extends List<? extends Object>>
                                                   ^^^^^^
-            note: the unbounded wildcard ? in Indirect<?> has the upper bound of type parameter X of Indirect, which is @Nullable Object (JLS 5.1.10)
+            note: the unbounded wildcard ? in Indirect<?> has no upper bound of its own; its upper bound is the bound of type parameter X of Indirect, which is @Nullable Object (JLS 5.1.10)
             possible fix: declare i as Indirect<? extends Object>
         """,
         """
