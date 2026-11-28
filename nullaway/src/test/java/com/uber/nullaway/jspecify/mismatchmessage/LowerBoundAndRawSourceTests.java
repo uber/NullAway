@@ -13,7 +13,7 @@ public class LowerBoundAndRawSourceTests extends MismatchMessageTestBase {
   public void aLowerBoundDifferenceIsMarkedInBothTypes() {
     assertMessage(
         """
-        incompatible nullability in List type argument E -> wildcard lower bound: source has String where target requires a supertype of @Nullable String
+        incompatible nullability in type argument for E of List -> lower bound of wildcard: source has String where target requires a supertype of @Nullable String
             source: List<? super String>
                                  ^^^^^^
             target: List<? super @Nullable String>
@@ -36,7 +36,7 @@ public class LowerBoundAndRawSourceTests extends MismatchMessageTestBase {
   public void aLowerBoundDifferenceIsMarkedAcrossASupertypeView() {
     assertMessage(
         """
-        incompatible nullability in Base type argument T -> wildcard lower bound: source has String where target requires a supertype of @Nullable String
+        incompatible nullability in type argument for T of Base -> lower bound of wildcard: source has String where target requires a supertype of @Nullable String
             source: Sub<? super String>
                                 ^^^^^^
             target: Base<? super @Nullable String>

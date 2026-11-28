@@ -103,7 +103,7 @@ public class PolyNullLibraryModelsTests extends NullAwayTestsBase {
                 PolyNullMethods.first(nonNull, nonNull).hashCode();
 
                 // Without PolyNull, both parameters retain their declared List<Object> types.
-                // BUG: Diagnostic contains: incompatible nullability in List type argument E: source has @Nullable Object where target requires Object
+                // BUG: Diagnostic contains: incompatible nullability in type argument for E of List: source has @Nullable Object where target requires Object
                 PolyNullMethods.first(nullable, nullable);
               }
             }

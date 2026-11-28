@@ -4,8 +4,10 @@ import org.junit.Test;
 
 /**
  * A {@code note:} line says where the source takes a nullness its printed form does not show: the
- * bound an unbounded or lower-bounded wildcard inherits, or the type parameter a captured wildcard
- * instantiates. A source that prints its own nullness gets no note.
+ * upper bound an unbounded or lower-bounded wildcard takes from its type parameter, or the type
+ * parameter a captured wildcard instantiates. It prints the class the wildcard is a type argument
+ * of, with the other type arguments that hold a wildcard or a type argument of their own written as
+ * {@code ...}. A source that prints its own nullness gets no note.
  */
 public class NoteTests extends MismatchMessageTestBase {
 
@@ -15,13 +17,13 @@ public class NoteTests extends MismatchMessageTestBase {
   public void anUnboundedWildcardNamesTheTypeParameterItsBoundIsInheritedFrom() {
     assertMessage(
         """
-        incompatible nullability in Collection type argument E -> wildcard upper bound: source has @Nullable Object where target requires Object
+        incompatible nullability in type argument for E of Collection -> upper bound of wildcard: source has @Nullable Object where target requires Object
             source: List<?>
                          ^
             target: Collection<? extends Object>
                                          ^^^^^^
-            note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter E of List
-            fix: declare list as List<? extends Object>
+            note: the unbounded wildcard ? in List<?> has the upper bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
+            possible fix: declare list as List<? extends Object>
         """,
         """
         Collection<Object> copy(List<?> list) {
@@ -43,15 +45,37 @@ public class NoteTests extends MismatchMessageTestBase {
   }
 
   @Test
+  public void theNotePrintsOnlyTheWildcardItMeansAndSimpleTypeArguments() {
+    assertMessage(
+        """
+        incompatible nullability in type argument for B of Triple -> upper bound of wildcard: source has @Nullable Object where target requires Object
+            source: Triple<String, ?, List<String>>
+                                   ^
+            target: Triple<String, ? extends Object, ?>
+                                             ^^^^^^
+            note: the unbounded wildcard ? in Triple<String, ?, ...> has the upper bound of type parameter B of Triple, which is @Nullable Object (JLS 5.1.10)
+            possible fix: declare t as Triple<String, ? extends Object, List<String>>
+        """,
+        """
+        static class Triple<A extends @Nullable Object, B extends @Nullable Object, C extends @Nullable Object> {}
+        static void take(Triple<String, ? extends Object, ?> t) {}
+        void test(Triple<String, ?, List<String>> t) {
+          // BUG: Diagnostic matches: MESSAGE
+          take(t);
+        }
+        """);
+  }
+
+  @Test
   public void aSuperBoundedWildcardNamesTheTypeParameterItsUpperBoundIsInheritedFrom() {
     assertMessage(
         """
-        incompatible nullability in Collection type argument E -> wildcard upper bound: source has @Nullable Object where target requires Object
+        incompatible nullability in type argument for E of Collection -> upper bound of wildcard: source has @Nullable Object where target requires Object
             source: List<? super String>
                          ^^^^^^^^^^^^^^
             target: Collection<? extends Object>
                                          ^^^^^^
-            note: the source ? super String has no explicit upper bound, so its upper bound is inherited from type parameter E of List
+            note: the wildcard ? super String in List<? super String> has no upper bound of its own; its upper bound is the bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
         """,
         """
         static void take(Collection<? extends Object> c) {}
@@ -66,7 +90,7 @@ public class NoteTests extends MismatchMessageTestBase {
   public void anExplicitlyWrittenNullableBoundDrawsNoInheritedBoundNote() {
     assertMessage(
         """
-        incompatible nullability in List type argument E -> wildcard upper bound: source has @Nullable String where target requires String
+        incompatible nullability in type argument for E of List -> upper bound of wildcard: source has @Nullable String where target requires String
             source: List<? extends @Nullable String>
                                    ^^^^^^^^^^^^^^^^
             target: List<? extends String>
@@ -85,7 +109,7 @@ public class NoteTests extends MismatchMessageTestBase {
   public void noInheritedBoundNoteWhereTheUseStatesItsOwnNullness() {
     assertMessage(
         """
-        incompatible nullability in Box type argument T -> wildcard upper bound: source has @Nullable T where target requires Object
+        incompatible nullability in type argument for T of Box -> upper bound of wildcard: source has @Nullable T where target requires Object
             source: Box<@Nullable T>
                         ^^^^^^^^^^^
             target: Box<? extends Object>
@@ -108,12 +132,12 @@ public class NoteTests extends MismatchMessageTestBase {
   public void aWildcardWhoseImplicitBoundHoldsTheMismatchNamesItsTypeParameter() {
     assertMessage(
         """
-        incompatible nullability in Foo type argument T -> wildcard upper bound -> List type argument E: source has @Nullable String where target requires String
+        incompatible nullability in type argument for T of Foo -> upper bound of wildcard -> type argument for E of List: source has @Nullable String where target requires String
             source: Foo<?>
                         ^
             target: Foo<? extends List<String>>
                                        ^^^^^^
-            note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter T of Foo
+            note: the unbounded wildcard ? in Foo<?> has the upper bound of type parameter T of Foo, which is List<@Nullable String> (JLS 5.1.10)
         """,
         """
         static class Foo<T extends List<@Nullable String>> {}
@@ -129,12 +153,12 @@ public class NoteTests extends MismatchMessageTestBase {
   public void aNestedWildcardWhoseImplicitBoundHoldsTheMismatchNamesItsTypeParameter() {
     assertMessage(
         """
-        incompatible nullability in List type argument E -> wildcard upper bound -> Foo type argument T -> wildcard upper bound -> List type argument E: source has @Nullable String where target requires String
+        incompatible nullability in type argument for E of List -> upper bound of wildcard -> type argument for T of Foo -> upper bound of wildcard -> type argument for E of List: source has @Nullable String where target requires String
             source: List<Foo<?>>
                              ^
             target: List<? extends Foo<? extends List<String>>>
                                                       ^^^^^^
-            note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter T of Foo
+            note: the unbounded wildcard ? in Foo<?> has the upper bound of type parameter T of Foo, which is List<@Nullable String> (JLS 5.1.10)
         """,
         """
         static class Foo<T extends List<@Nullable String>> {}
@@ -150,13 +174,13 @@ public class NoteTests extends MismatchMessageTestBase {
   public void aWildcardInsideAWildcardBoundNamesItsTypeParameter() {
     assertMessage(
         """
-        incompatible nullability in List type argument E -> wildcard upper bound -> List type argument E -> wildcard upper bound: source has @Nullable Object where target requires Object
+        incompatible nullability in type argument for E of List -> upper bound of wildcard -> type argument for E of List -> upper bound of wildcard: source has @Nullable Object where target requires Object
             source: List<? extends List<?>>
                                         ^
             target: List<? extends List<? extends Object>>
                                                   ^^^^^^
-            note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter E of List
-            fix: declare l as List<? extends List<? extends Object>>
+            note: the unbounded wildcard ? in List<?> has the upper bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
+            possible fix: declare l as List<? extends List<? extends Object>>
         """,
         """
         static void take(List<? extends List<? extends Object>> l) {}
@@ -171,13 +195,13 @@ public class NoteTests extends MismatchMessageTestBase {
   public void aWildcardInsideAnArrayInsideAWildcardBoundNamesItsTypeParameter() {
     assertMessage(
         """
-        incompatible nullability in List type argument E -> wildcard upper bound -> array element -> List type argument E -> wildcard upper bound: source has @Nullable Object where target requires Object
+        incompatible nullability in type argument for E of List -> upper bound of wildcard -> component type -> type argument for E of List -> upper bound of wildcard: source has @Nullable Object where target requires Object
             source: List<? extends List<?> []>
                                         ^
             target: List<? extends List<? extends Object> []>
                                                   ^^^^^^
-            note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter E of List
-            fix: declare l as List<? extends List<? extends Object> []>
+            note: the unbounded wildcard ? in List<?> has the upper bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
+            possible fix: declare l as List<? extends List<? extends Object> []>
         """,
         """
         static void take(List<? extends List<? extends Object>[]> l) {}

@@ -4,17 +4,17 @@ import java.util.Map;
 import org.junit.Test;
 
 /**
- * A {@code fix:} line that names the variable a declaration declares offers the target type with
- * the nullness of the source. It appears where the diagnostic points at the declaration that writes
- * the target type, a local variable declaration, and not at a call, an assignment, or a return,
- * whose target type is written somewhere else. It is also withheld where printing it would drop a
- * type-use annotation. {@link FixTests} checks the edit the fix makes.
+ * A {@code possible fix:} line that names the variable a declaration declares offers the target
+ * type with the nullness of the source. It appears where the diagnostic points at the declaration
+ * that writes the target type, a local variable declaration, and not at a call, an assignment, or a
+ * return, whose target type is written somewhere else. It is also withheld where printing it would
+ * drop a type-use annotation. {@link FixTests} checks the edit the fix makes.
  */
 public class TargetTypeFixTests extends MismatchMessageTestBase {
 
   private static final String MAP_VALUES_MESSAGE =
       """
-      incompatible nullability in Map type argument V: source has @Nullable String where target requires String
+      incompatible nullability in type argument for V of Map: source has @Nullable String where target requires String
           source: Map<? extends String, @Nullable String>
                                         ^^^^^^^^^^^^^^^^
           target: Map<? extends Object, String>
@@ -27,7 +27,7 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
         Map.of(
             "DECLARATION",
             MAP_VALUES_MESSAGE
-                + "    fix: declare declared as Map<? extends Object, @Nullable String>\n"
+                + "    possible fix: declare declared as Map<? extends Object, @Nullable String>\n"
                 + "  Did you mean 'Map<? extends Object, @Nullable String> declared = m;'?\n",
             "CALL",
             MAP_VALUES_MESSAGE,
@@ -65,12 +65,12 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
   public void theFixIsTheDeclaredTypeNotAnInstantiatedSupertype() {
     assertMessage(
         """
-        incompatible nullability in List type argument E: source has @Nullable String where target requires String
+        incompatible nullability in type argument for E of List: source has @Nullable String where target requires String
             source: Sub<@Nullable String>
                         ^^^^^^^^^^^^^^^^
             target: List<String>
                          ^^^^^^
-            fix: declare l as List<@Nullable String>
+            possible fix: declare l as List<@Nullable String>
           Did you mean 'List<@Nullable String> l = s;'?
         """,
         """
@@ -89,44 +89,44 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
         Map.of(
             "WILDCARD_BOUND",
             """
-            incompatible nullability in Collection type argument E -> wildcard upper bound: source has @Nullable Object where target requires Object
+            incompatible nullability in type argument for E of Collection -> upper bound of wildcard: source has @Nullable Object where target requires Object
                 source: List<?>
                              ^
                 target: Collection<? extends Object>
                                              ^^^^^^
-                note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter E of List
-                fix: declare list as List<? extends Object>
-                fix: declare c as Collection<? extends @Nullable Object>
+                note: the unbounded wildcard ? in List<?> has the upper bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
+                possible fix: declare list as List<? extends Object>
+                possible fix: declare c as Collection<? extends @Nullable Object>
               Did you mean 'Collection<? extends @Nullable Object> c = list;'?
             """,
             "ARRAY_ELEMENT",
             """
-            incompatible nullability in array element -> List type argument E: source has @Nullable String where target requires String
+            incompatible nullability in component type -> type argument for E of List: source has @Nullable String where target requires String
                 source: List<@Nullable String> []
                              ^^^^^^^^^^^^^^^^
                 target: List<String> []
                              ^^^^^^
-                fix: declare d as List<@Nullable String> []
+                possible fix: declare d as List<@Nullable String> []
               Did you mean 'List<@Nullable String> [] d = src;'?
             """,
             "ENCLOSING_TYPE",
             """
-            incompatible nullability in enclosing type -> Outer type argument T: source has @Nullable String where target requires String
+            incompatible nullability in enclosing type -> type argument for T of Outer: source has @Nullable String where target requires String
                 source: Outer<@Nullable String>.Inner
                               ^^^^^^^^^^^^^^^^
                 target: Outer<String>.Inner
                               ^^^^^^
-                fix: declare d as Outer<@Nullable String>.Inner
+                possible fix: declare d as Outer<@Nullable String>.Inner
               Did you mean 'Outer<@Nullable String>.Inner d = src;'?
             """,
             "WILDCARD_LOWER_BOUND",
             """
-            incompatible nullability in List type argument E -> wildcard lower bound -> List type argument E: source has @Nullable String where target requires String
+            incompatible nullability in type argument for E of List -> lower bound of wildcard -> type argument for E of List: source has @Nullable String where target requires String
                 source: List<capture of ? super List<@Nullable String>>
                                                      ^^^^^^^^^^^^^^^^
                 target: List<? super List<String>>
                                           ^^^^^^
-                fix: declare l as List<? super List<@Nullable String>>
+                possible fix: declare l as List<? super List<@Nullable String>>
               Did you mean 'List<? super List<@Nullable String>> l = lower();'?
             """),
         """
@@ -167,17 +167,17 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
         Map.of(
             "PLAIN",
             """
-            incompatible nullability in Map type argument V: source has @Nullable String where target requires String
+            incompatible nullability in type argument for V of Map: source has @Nullable String where target requires String
                 source: Map<String, @Nullable String>
                                     ^^^^^^^^^^^^^^^^
                 target: Map<String, String>
                                     ^^^^^^
-                fix: declare plain as Map<String, @Nullable String>
+                possible fix: declare plain as Map<String, @Nullable String>
               Did you mean 'Map<String, @Nullable String> plain = m;'?
             """,
             "TAINTED",
             """
-            incompatible nullability in Map type argument V: source has @Nullable String where target requires String
+            incompatible nullability in type argument for V of Map: source has @Nullable String where target requires String
                 source: Map<String, @Nullable String>
                                     ^^^^^^^^^^^^^^^^
                 target: Map<String, String>
@@ -185,7 +185,7 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
             """,
             "TAINTED_BOUND",
             """
-            incompatible nullability in Map type argument V: source has @Nullable String where target requires String
+            incompatible nullability in type argument for V of Map: source has @Nullable String where target requires String
                 source: Map<? extends String, @Nullable String>
                                               ^^^^^^^^^^^^^^^^
                 target: Map<? extends String, String>
@@ -193,12 +193,12 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
             """,
             "TYPE_VARIABLE",
             """
-            incompatible nullability in Map type argument V: source has @Nullable String where target requires String
+            incompatible nullability in type argument for V of Map: source has @Nullable String where target requires String
                 source: Map<T, @Nullable String>
                                ^^^^^^^^^^^^^^^^
                 target: Map<T, String>
                                ^^^^^^
-                fix: declare d as Map<T, @Nullable String>
+                possible fix: declare d as Map<T, @Nullable String>
               Did you mean 'Map<T, @Nullable String> d = m;'?
             """),
         """

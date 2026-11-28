@@ -4,10 +4,10 @@ import java.util.Map;
 import org.junit.Test;
 
 /**
- * A {@code fix:} line that names the variable the source reads offers the source type rewritten
- * with explicit wildcard upper bounds. It appears only where the rewritten type removes every
- * difference and prints without losing a type-use annotation. {@link FixTests} checks the edit the
- * fix makes.
+ * A {@code possible fix:} line that names the variable the source reads offers the source type
+ * rewritten with explicit wildcard upper bounds. It appears only where the rewritten type removes
+ * every difference and prints without losing a type-use annotation. {@link FixTests} checks the
+ * edit the fix makes.
  */
 public class SourceFixTests extends MismatchMessageTestBase {
 
@@ -15,7 +15,7 @@ public class SourceFixTests extends MismatchMessageTestBase {
   public void theFixRewritesEveryMismatchingWildcard() {
     assertMessage(
         """
-        incompatible nullability in Map type argument K -> wildcard upper bound and 1 other position: source has @Nullable Object where target requires Object
+        incompatible nullability in type argument for K of Map -> upper bound of wildcard and 1 other position: source has @Nullable Object where target requires Object
             source: Map<?, ?>
                         ^  ^
                         1  2
@@ -23,17 +23,17 @@ public class SourceFixTests extends MismatchMessageTestBase {
                                   ^^^^^^            ^^^^^^
                                   1                 2
          \s
-            1. path: Map type argument K -> wildcard upper bound
+            1. path: type argument for K of Map -> upper bound of wildcard
                source: @Nullable Object
                target: Object
-               note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter K of Map
+               note: the unbounded wildcard ? in Map<?, ...> has the upper bound of type parameter K of Map, which is @Nullable Object (JLS 5.1.10)
          \s
-            2. path: Map type argument V -> wildcard upper bound
+            2. path: type argument for V of Map -> upper bound of wildcard
                source: @Nullable Object
                target: Object
-               note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter V of Map
+               note: the unbounded wildcard ? in Map<..., ?> has the upper bound of type parameter V of Map, which is @Nullable Object (JLS 5.1.10)
          \s
-            fix: declare m as Map<? extends Object, ? extends Object>
+            possible fix: declare m as Map<? extends Object, ? extends Object>
         """,
         """
         static void take(Map<? extends Object, ? extends Object> m) {}
@@ -51,13 +51,13 @@ public class SourceFixTests extends MismatchMessageTestBase {
   public void theFixLeavesAWildcardTheTargetAllowsToBeNullable() {
     assertMessage(
         """
-        incompatible nullability in Map type argument K -> wildcard upper bound: source has @Nullable Object where target requires Object
+        incompatible nullability in type argument for K of Map -> upper bound of wildcard: source has @Nullable Object where target requires Object
             source: Map<?, ?>
                         ^
             target: Map<? extends Object, ? extends @Nullable Object>
                                   ^^^^^^
-            note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter K of Map
-            fix: declare m as Map<? extends Object, ?>
+            note: the unbounded wildcard ? in Map<?, ...> has the upper bound of type parameter K of Map, which is @Nullable Object (JLS 5.1.10)
+            possible fix: declare m as Map<? extends Object, ?>
         """,
         """
         static void take(Map<? extends Object, ? extends @Nullable Object> m) {}
@@ -75,13 +75,13 @@ public class SourceFixTests extends MismatchMessageTestBase {
   public void theFixSurvivesAMismatchInTheHarmlessDirection() {
     assertMessage(
         """
-        incompatible nullability in Box type argument T -> wildcard upper bound: source has @Nullable Object where target requires Object
+        incompatible nullability in type argument for T of Box -> upper bound of wildcard: source has @Nullable Object where target requires Object
             source: Box<?, ?>
                         ^
             target: Box<? extends Object, ? extends @Nullable Object>
                                   ^^^^^^
-            note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter T of Box
-            fix: declare b as Box<? extends Object, ?>
+            note: the unbounded wildcard ? in Box<?, ...> has the upper bound of type parameter T of Box, which is @Nullable Object (JLS 5.1.10)
+            possible fix: declare b as Box<? extends Object, ?>
         """,
         """
         static class Box<T extends @Nullable Object, U> {}
@@ -100,13 +100,13 @@ public class SourceFixTests extends MismatchMessageTestBase {
   public void theFixSurvivesASuperBoundedArgumentTheTargetAlsoDeclaresSuper() {
     assertMessage(
         """
-        incompatible nullability in Map type argument K -> wildcard upper bound: source has @Nullable Object where target requires Object
+        incompatible nullability in type argument for K of Map -> upper bound of wildcard: source has @Nullable Object where target requires Object
             source: Map<?, ? super String>
                         ^
             target: Map<? extends Object, ? super String>
                                   ^^^^^^
-            note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter K of Map
-            fix: declare m as Map<? extends Object, ? super String>
+            note: the unbounded wildcard ? in Map<?, ...> has the upper bound of type parameter K of Map, which is @Nullable Object (JLS 5.1.10)
+            possible fix: declare m as Map<? extends Object, ? super String>
         """,
         """
         static void take(Map<? extends Object, ? super String> m) {}
@@ -124,13 +124,13 @@ public class SourceFixTests extends MismatchMessageTestBase {
   public void theFixRewritesAWildcardInsideAnArrayElement() {
     assertMessage(
         """
-        incompatible nullability in array element -> Collection type argument E -> wildcard upper bound: source has @Nullable Object where target requires Object
+        incompatible nullability in component type -> type argument for E of Collection -> upper bound of wildcard: source has @Nullable Object where target requires Object
             source: List<?> []
                          ^
             target: Collection<? extends Object> []
                                          ^^^^^^
-            note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter E of List
-            fix: declare lists as List<? extends Object> []
+            note: the unbounded wildcard ? in List<?> has the upper bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
+            possible fix: declare lists as List<? extends Object> []
         """,
         """
         static void takeArray(Collection<? extends Object>[] c) {}
@@ -148,13 +148,13 @@ public class SourceFixTests extends MismatchMessageTestBase {
   public void theFixRewritesAWildcardInsideANestedTypeArgument() {
     assertMessage(
         """
-        incompatible nullability in Collection type argument E -> wildcard upper bound -> List type argument E -> wildcard upper bound: source has @Nullable Object where target requires Object
+        incompatible nullability in type argument for E of Collection -> upper bound of wildcard -> type argument for E of List -> upper bound of wildcard: source has @Nullable Object where target requires Object
             source: List<List<?>>
                               ^
             target: Collection<? extends List<? extends Object>>
                                                         ^^^^^^
-            note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter E of List
-            fix: declare lists as List<List<? extends Object>>
+            note: the unbounded wildcard ? in List<?> has the upper bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
+            possible fix: declare lists as List<List<? extends Object>>
         """,
         """
         static void takeNested(Collection<? extends List<? extends Object>> c) {}
@@ -172,13 +172,13 @@ public class SourceFixTests extends MismatchMessageTestBase {
   public void theFixRewritesAWildcardInAnEnclosingTypeArgument() {
     assertMessage(
         """
-        incompatible nullability in enclosing type -> Outer type argument T -> wildcard upper bound: source has @Nullable Object where target requires Object
+        incompatible nullability in enclosing type -> type argument for T of Outer -> upper bound of wildcard: source has @Nullable Object where target requires Object
             source: Outer<?>.Inner
                           ^
             target: Outer<? extends Object>.Inner
                                     ^^^^^^
-            note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter T of Outer
-            fix: declare inner as Outer<? extends Object>.Inner
+            note: the unbounded wildcard ? in Outer<?> has the upper bound of type parameter T of Outer, which is @Nullable Object (JLS 5.1.10)
+            possible fix: declare inner as Outer<? extends Object>.Inner
         """,
         """
         static class Outer<T extends @Nullable Object> {
@@ -199,13 +199,13 @@ public class SourceFixTests extends MismatchMessageTestBase {
   public void theSourceFixIsStillOfferedWhereTheTargetTypeIsNotEditable() {
     assertMessage(
         """
-        incompatible nullability in Collection type argument E -> wildcard upper bound: source has @Nullable Object where target requires Object
+        incompatible nullability in type argument for E of Collection -> upper bound of wildcard: source has @Nullable Object where target requires Object
             source: List<?>
                          ^
             target: Collection<? extends Object>
                                          ^^^^^^
-            note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter E of List
-            fix: declare l as List<? extends Object>
+            note: the unbounded wildcard ? in List<?> has the upper bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
+            possible fix: declare l as List<? extends Object>
         """,
         """
         static void take(Collection<? extends Object> c) {}
@@ -220,7 +220,7 @@ public class SourceFixTests extends MismatchMessageTestBase {
   public void noFixWhenAnExplicitBoundMismatchRemains() {
     assertMessage(
         """
-        incompatible nullability in Map type argument K -> wildcard upper bound and 1 other position: source has @Nullable Object where target requires Object
+        incompatible nullability in type argument for K of Map -> upper bound of wildcard and 1 other position: source has @Nullable Object where target requires Object
             source: Map<?, ? extends @Nullable Object>
                         ^            ^^^^^^^^^^^^^^^^
                         1            2
@@ -228,12 +228,12 @@ public class SourceFixTests extends MismatchMessageTestBase {
                                   ^^^^^^            ^^^^^^
                                   1                 2
          \s
-            1. path: Map type argument K -> wildcard upper bound
+            1. path: type argument for K of Map -> upper bound of wildcard
                source: @Nullable Object
                target: Object
-               note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter K of Map
+               note: the unbounded wildcard ? in Map<?, ...> has the upper bound of type parameter K of Map, which is @Nullable Object (JLS 5.1.10)
          \s
-            2. path: Map type argument V -> wildcard upper bound
+            2. path: type argument for V of Map -> upper bound of wildcard
                source: @Nullable Object
                target: Object
         """,
@@ -250,7 +250,7 @@ public class SourceFixTests extends MismatchMessageTestBase {
   public void noFixWhenAConcreteTypeArgumentAlsoMismatches() {
     assertMessage(
         """
-        incompatible nullability in Map type argument K -> wildcard upper bound and 1 other position: source has @Nullable Object where target requires Object
+        incompatible nullability in type argument for K of Map -> upper bound of wildcard and 1 other position: source has @Nullable Object where target requires Object
             source: Map<?, @Nullable String>
                         ^  ^^^^^^^^^^^^^^^^
                         1  2
@@ -258,12 +258,12 @@ public class SourceFixTests extends MismatchMessageTestBase {
                                   ^^^^^^  ^^^^^^
                                   1       2
          \s
-            1. path: Map type argument K -> wildcard upper bound
+            1. path: type argument for K of Map -> upper bound of wildcard
                source: @Nullable Object
                target: Object
-               note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter K of Map
+               note: the unbounded wildcard ? in Map<?, @Nullable String> has the upper bound of type parameter K of Map, which is @Nullable Object (JLS 5.1.10)
          \s
-            2. path: Map type argument V
+            2. path: type argument for V of Map
                source: @Nullable String
                target: String
         """,
@@ -280,7 +280,7 @@ public class SourceFixTests extends MismatchMessageTestBase {
   public void noFixWhenOneMismatchCannotBeRewritten() {
     assertMessage(
         """
-        incompatible nullability in Map type argument K -> wildcard upper bound and 1 other position: source has @Nullable Object where target requires Object
+        incompatible nullability in type argument for K of Map -> upper bound of wildcard and 1 other position: source has @Nullable Object where target requires Object
             source: Map<?, ? super String>
                         ^  ^^^^^^^^^^^^^^
                         1  2
@@ -288,15 +288,15 @@ public class SourceFixTests extends MismatchMessageTestBase {
                                   ^^^^^^            ^^^^^^
                                   1                 2
          \s
-            1. path: Map type argument K -> wildcard upper bound
+            1. path: type argument for K of Map -> upper bound of wildcard
                source: @Nullable Object
                target: Object
-               note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter K of Map
+               note: the unbounded wildcard ? in Map<?, ...> has the upper bound of type parameter K of Map, which is @Nullable Object (JLS 5.1.10)
          \s
-            2. path: Map type argument V -> wildcard upper bound
+            2. path: type argument for V of Map -> upper bound of wildcard
                source: @Nullable Object
                target: Object
-               note: the source ? super String has no explicit upper bound, so its upper bound is inherited from type parameter V of Map
+               note: the wildcard ? super String in Map<..., ? super String> has no upper bound of its own; its upper bound is the bound of type parameter V of Map, which is @Nullable Object (JLS 5.1.10)
         """,
         """
         static void take(Map<? extends Object, ? extends Object> m) {}
@@ -311,12 +311,12 @@ public class SourceFixTests extends MismatchMessageTestBase {
   public void noFixWhenBoundsDifferBelowTheTopLevel() {
     assertMessage(
         """
-        incompatible nullability in Holder type argument E -> wildcard upper bound -> List type argument E: source has @Nullable Object where target requires Object
+        incompatible nullability in type argument for E of Holder -> upper bound of wildcard -> type argument for E of List: source has @Nullable Object where target requires Object
             source: Holder<?>
                            ^
             target: Holder<? extends List<Object>>
                                           ^^^^^^
-            note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter E of Holder
+            note: the unbounded wildcard ? in Holder<?> has the upper bound of type parameter E of Holder, which is List<@Nullable Object> (JLS 5.1.10)
         """,
         """
         static class Holder<E extends List<@Nullable Object>> {}
@@ -332,12 +332,12 @@ public class SourceFixTests extends MismatchMessageTestBase {
   public void noFixWhenTheRewrittenTypeHoldsACapture() {
     assertMessage(
         """
-        incompatible nullability in Map type argument K -> wildcard upper bound -> List type argument E -> wildcard upper bound: source has @Nullable Object where target requires Object
+        incompatible nullability in type argument for K of Map -> upper bound of wildcard -> type argument for E of List -> upper bound of wildcard: source has @Nullable Object where target requires Object
             source: Map<List<?>, capture of ?>
                              ^
             target: Map<? extends List<? extends Object>, ?>
                                                  ^^^^^^
-            note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter E of List
+            note: the unbounded wildcard ? in List<?> has the upper bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
         """,
         """
         static <T extends @Nullable Object> Map<List<?>, T> make(List<T> l) {
@@ -359,31 +359,31 @@ public class SourceFixTests extends MismatchMessageTestBase {
         Map.of(
             "PLAIN",
             """
-            incompatible nullability in Map type argument K -> wildcard upper bound: source has @Nullable Object where target requires Object
+            incompatible nullability in type argument for K of Map -> upper bound of wildcard: source has @Nullable Object where target requires Object
                 source: Map<?, String>
                             ^
                 target: Map<? extends Object, String>
                                       ^^^^^^
-                note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter K of Map
-                fix: declare plain as Map<? extends Object, String>
+                note: the unbounded wildcard ? in Map<?, String> has the upper bound of type parameter K of Map, which is @Nullable Object (JLS 5.1.10)
+                possible fix: declare plain as Map<? extends Object, String>
             """,
             "TAINTED",
             """
-            incompatible nullability in Map type argument K -> wildcard upper bound: source has @Nullable Object where target requires Object
+            incompatible nullability in type argument for K of Map -> upper bound of wildcard: source has @Nullable Object where target requires Object
                 source: Map<?, String>
                             ^
                 target: Map<? extends Object, String>
                                       ^^^^^^
-                note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter K of Map
+                note: the unbounded wildcard ? in Map<?, String> has the upper bound of type parameter K of Map, which is @Nullable Object (JLS 5.1.10)
             """,
             "TAINTED_ARRAY_ELEMENT",
             """
-            incompatible nullability in Map type argument K -> wildcard upper bound: source has @Nullable Object where target requires Object
+            incompatible nullability in type argument for K of Map -> upper bound of wildcard: source has @Nullable Object where target requires Object
                 source: Map<?, String []>
                             ^
                 target: Map<? extends Object, String []>
                                       ^^^^^^
-                note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter K of Map
+                note: the unbounded wildcard ? in Map<?, String []> has the upper bound of type parameter K of Map, which is @Nullable Object (JLS 5.1.10)
             """),
         """
         @java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE_USE)
@@ -409,13 +409,13 @@ public class SourceFixTests extends MismatchMessageTestBase {
   public void theFixNamesTheFieldItRewrites() {
     assertMessage(
         """
-        incompatible nullability in Collection type argument E -> wildcard upper bound: source has @Nullable Object where target requires Object
+        incompatible nullability in type argument for E of Collection -> upper bound of wildcard: source has @Nullable Object where target requires Object
             source: List<?>
                          ^
             target: Collection<? extends Object>
                                          ^^^^^^
-            note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter E of List
-            fix: declare field as List<? extends Object>
+            note: the unbounded wildcard ? in List<?> has the upper bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
+            possible fix: declare field as List<? extends Object>
         """,
         """
         List<?> field = new ArrayList<>();

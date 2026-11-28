@@ -16,7 +16,7 @@ public class SummaryAndNumberingTests extends MismatchMessageTestBase {
   public void listsAtMostFiveMismatchesAndSaysHowManyMoreThereAre() {
     assertMessage(
         """
-        incompatible nullability in Args type argument A -> wildcard upper bound and 5 other positions: source has @Nullable Object where target requires Object
+        incompatible nullability in type argument for A of Args -> upper bound of wildcard and 5 other positions: source has @Nullable Object where target requires Object
             source: Args<?, ?, ?, ?, ?, ?>
                          ^  ^  ^  ^  ^
                          1  2  3  4  5
@@ -24,34 +24,34 @@ public class SummaryAndNumberingTests extends MismatchMessageTestBase {
                                    ^^^^^^            ^^^^^^            ^^^^^^            ^^^^^^            ^^^^^^
                                    1                 2                 3                 4                 5
          \s
-            1. path: Args type argument A -> wildcard upper bound
+            1. path: type argument for A of Args -> upper bound of wildcard
                source: @Nullable Object
                target: Object
-               note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter A of Args
+               note: the unbounded wildcard ? in Args<?, ..., ..., ..., ..., ...> has the upper bound of type parameter A of Args, which is @Nullable Object (JLS 5.1.10)
          \s
-            2. path: Args type argument B -> wildcard upper bound
+            2. path: type argument for B of Args -> upper bound of wildcard
                source: @Nullable Object
                target: Object
-               note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter B of Args
+               note: the unbounded wildcard ? in Args<..., ?, ..., ..., ..., ...> has the upper bound of type parameter B of Args, which is @Nullable Object (JLS 5.1.10)
          \s
-            3. path: Args type argument C -> wildcard upper bound
+            3. path: type argument for C of Args -> upper bound of wildcard
                source: @Nullable Object
                target: Object
-               note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter C of Args
+               note: the unbounded wildcard ? in Args<..., ..., ?, ..., ..., ...> has the upper bound of type parameter C of Args, which is @Nullable Object (JLS 5.1.10)
          \s
-            4. path: Args type argument D -> wildcard upper bound
+            4. path: type argument for D of Args -> upper bound of wildcard
                source: @Nullable Object
                target: Object
-               note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter D of Args
+               note: the unbounded wildcard ? in Args<..., ..., ..., ?, ..., ...> has the upper bound of type parameter D of Args, which is @Nullable Object (JLS 5.1.10)
          \s
-            5. path: Args type argument E -> wildcard upper bound
+            5. path: type argument for E of Args -> upper bound of wildcard
                source: @Nullable Object
                target: Object
-               note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter E of Args
+               note: the unbounded wildcard ? in Args<..., ..., ..., ..., ?, ...> has the upper bound of type parameter E of Args, which is @Nullable Object (JLS 5.1.10)
          \s
             and 1 more, not listed
          \s
-            fix: declare args as Args<? extends Object, ? extends Object, ? extends Object, ? extends Object, ? extends Object, ? extends Object>
+            possible fix: declare args as Args<? extends Object, ? extends Object, ? extends Object, ? extends Object, ? extends Object, ? extends Object>
         """,
         """
         static class Args<A extends @Nullable Object, B extends @Nullable Object, C extends @Nullable Object, D extends @Nullable Object, E extends @Nullable Object, F extends @Nullable Object> {}
@@ -67,7 +67,7 @@ public class SummaryAndNumberingTests extends MismatchMessageTestBase {
   public void listsFiveMismatchesWithoutSayingThereAreMore() {
     assertMessage(
         """
-        incompatible nullability in Args type argument A -> wildcard upper bound and 4 other positions: source has @Nullable Object where target requires Object
+        incompatible nullability in type argument for A of Args -> upper bound of wildcard and 4 other positions: source has @Nullable Object where target requires Object
             source: Args<?, ?, ?, ?, ?>
                          ^  ^  ^  ^  ^
                          1  2  3  4  5
@@ -75,32 +75,32 @@ public class SummaryAndNumberingTests extends MismatchMessageTestBase {
                                    ^^^^^^            ^^^^^^            ^^^^^^            ^^^^^^            ^^^^^^
                                    1                 2                 3                 4                 5
          \s
-            1. path: Args type argument A -> wildcard upper bound
+            1. path: type argument for A of Args -> upper bound of wildcard
                source: @Nullable Object
                target: Object
-               note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter A of Args
+               note: the unbounded wildcard ? in Args<?, ..., ..., ..., ...> has the upper bound of type parameter A of Args, which is @Nullable Object (JLS 5.1.10)
          \s
-            2. path: Args type argument B -> wildcard upper bound
+            2. path: type argument for B of Args -> upper bound of wildcard
                source: @Nullable Object
                target: Object
-               note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter B of Args
+               note: the unbounded wildcard ? in Args<..., ?, ..., ..., ...> has the upper bound of type parameter B of Args, which is @Nullable Object (JLS 5.1.10)
          \s
-            3. path: Args type argument C -> wildcard upper bound
+            3. path: type argument for C of Args -> upper bound of wildcard
                source: @Nullable Object
                target: Object
-               note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter C of Args
+               note: the unbounded wildcard ? in Args<..., ..., ?, ..., ...> has the upper bound of type parameter C of Args, which is @Nullable Object (JLS 5.1.10)
          \s
-            4. path: Args type argument D -> wildcard upper bound
+            4. path: type argument for D of Args -> upper bound of wildcard
                source: @Nullable Object
                target: Object
-               note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter D of Args
+               note: the unbounded wildcard ? in Args<..., ..., ..., ?, ...> has the upper bound of type parameter D of Args, which is @Nullable Object (JLS 5.1.10)
          \s
-            5. path: Args type argument E -> wildcard upper bound
+            5. path: type argument for E of Args -> upper bound of wildcard
                source: @Nullable Object
                target: Object
-               note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter E of Args
+               note: the unbounded wildcard ? in Args<..., ..., ..., ..., ?> has the upper bound of type parameter E of Args, which is @Nullable Object (JLS 5.1.10)
          \s
-            fix: declare args as Args<? extends Object, ? extends Object, ? extends Object, ? extends Object, ? extends Object>
+            possible fix: declare args as Args<? extends Object, ? extends Object, ? extends Object, ? extends Object, ? extends Object>
         """,
         """
         static class Args<A extends @Nullable Object, B extends @Nullable Object, C extends @Nullable Object, D extends @Nullable Object, E extends @Nullable Object> {}
@@ -116,7 +116,7 @@ public class SummaryAndNumberingTests extends MismatchMessageTestBase {
   public void adjacentTypeArgumentsThatBothMismatchAreNumberedSideBySide() {
     assertMessage(
         """
-        incompatible nullability in Map type argument K and 1 other position: source has @Nullable String where target requires String
+        incompatible nullability in type argument for K of Map and 1 other position: source has @Nullable String where target requires String
             source: Map<@Nullable String, @Nullable String>
                         ^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^
                         1                 2
@@ -124,11 +124,11 @@ public class SummaryAndNumberingTests extends MismatchMessageTestBase {
                         ^^^^^^  ^^^^^^
                         1       2
          \s
-            1. path: Map type argument K
+            1. path: type argument for K of Map
                source: @Nullable String
                target: String
          \s
-            2. path: Map type argument V
+            2. path: type argument for V of Map
                source: @Nullable String
                target: String
         """,
@@ -147,7 +147,7 @@ public class SummaryAndNumberingTests extends MismatchMessageTestBase {
         Map.of(
             "ONLY",
             """
-            incompatible nullability in List type argument E: a type argument must match exactly; source has String where target requires @Nullable String
+            incompatible nullability in type argument for E of List: a non-wildcard type argument must be the same type; source has String where target requires @Nullable String
                 source: List<String>
                              ^^^^^^
                 target: List<@Nullable String>
@@ -155,7 +155,7 @@ public class SummaryAndNumberingTests extends MismatchMessageTestBase {
             """,
             "SECOND",
             """
-            incompatible nullability in Map type argument K and 1 other position: source has @Nullable String where target requires String
+            incompatible nullability in type argument for K of Map and 1 other position: source has @Nullable String where target requires String
                 source: Map<@Nullable String, String>
                             ^^^^^^^^^^^^^^^^  ^^^^^^
                             1                 2
@@ -163,13 +163,13 @@ public class SummaryAndNumberingTests extends MismatchMessageTestBase {
                             ^^^^^^  ^^^^^^^^^^^^^^^^
                             1       2
              \s
-                1. path: Map type argument K
+                1. path: type argument for K of Map
                    source: @Nullable String
                    target: String
              \s
-                2. path: Map type argument V
+                2. path: type argument for V of Map
                    source: String
-                   target: @Nullable String (a type argument must match exactly)
+                   target: @Nullable String (a non-wildcard type argument must be the same type)
             """),
         """
         static void takeMap(Map<String, @Nullable String> m) {}

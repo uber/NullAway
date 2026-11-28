@@ -37,13 +37,13 @@ import org.jspecify.annotations.Nullable;
  * Map<? extends Object, String>}, the text reads:
  *
  * <pre>
- * incompatible nullability in Map type argument K -&gt; wildcard upper bound: source has @Nullable Object where target requires Object
+ * incompatible nullability in type argument for K of Map -&gt; upper bound of wildcard: source has @Nullable Object where target requires Object
  *     source: Map&lt;?, String&gt;
  *                 ^
  *     target: Map&lt;? extends Object, String&gt;
  *                           ^^^^^^
- *     note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter K of Map
- *     fix: declare m as Map&lt;? extends Object, String&gt;
+ *     note: the unbounded wildcard ? in Map&lt;?, String&gt; has the upper bound of type parameter K of Map, which is @Nullable Object (JLS 5.1.10)
+ *     possible fix: declare m as Map&lt;? extends Object, String&gt;
  * </pre>
  *
  * <p>The message is built from the positions the check itself rejected, which {@link
@@ -55,13 +55,15 @@ import org.jspecify.annotations.Nullable;
  * <h2>The vocabulary</h2>
  *
  * <p>Each line opens with a key that means the same thing wherever it appears: {@code source} is
- * the source type, {@code source viewed as} the supertype of it the check compared, {@code target}
+ * the source type, {@code source supertype} the supertype of it the check compared, {@code target}
  * the target type, {@code path} where in the type one difference sits, {@code note} a fact about
- * the source that its printed form does not show, and {@code fix} a declaration whose rewritten
- * type the check accepts. Where there are several differences, each gets a numbered entry with its
- * own {@code path}, {@code source}, and {@code target}, five at most, and {@code and N more, not
- * listed} counts the rest. The keys of the type lines are padded to one width, so the types of one
- * message start in the same column.
+ * the source that its printed form does not show, and {@code possible fix} a declaration whose
+ * rewritten type the check accepts, which callers or other assignments may still reject. Java
+ * constructs are named in the terms of the JLS, as {@code type argument for K of Map}, {@code upper
+ * bound of wildcard}, and {@code component type}, and nullness in those of JSpecify. Where there
+ * are several differences, each gets a numbered entry with its own {@code path}, {@code source},
+ * and {@code target}, five at most, and {@code and N more, not listed} counts the rest. The keys of
+ * the type lines are padded to one width, so the types of one message start in the same column.
  *
  * <h2>The first line</h2>
  *
@@ -71,9 +73,9 @@ import org.jspecify.annotations.Nullable;
  * difference runs both ways: a type argument the source states outright has to match, so {@code
  * String} fails against {@code @Nullable String} as surely as the reverse. That direction is the
  * one a reader can misread as a false subtype claim, since every {@code String} is a
- * {@code @Nullable String}, so there the line says first that a type argument has to match exactly.
- * Where the target bounds a {@code ? super} wildcard, the target side reads {@code a supertype of}
- * that bound.
+ * {@code @Nullable String}, so there the line says first that a non-wildcard type argument must be
+ * the same type. Where the target bounds a {@code ? super} wildcard, the target side reads {@code a
+ * supertype of} that bound.
  *
  * <h2>The caret</h2>
  *
@@ -87,31 +89,34 @@ import org.jspecify.annotations.Nullable;
  * {@code class Sub extends Base<List<@Nullable String>>}, viewing a {@code Sub} as a {@code Base}
  * rebuilds the {@code List<@Nullable String>} from the declaration of {@code Sub}, which the
  * written type does not hold. Where the source is viewed as a supertype at the root and the node is
- * not in the written type, that view is printed as {@code source viewed as} and carries the carets.
+ * not in the written type, that view is printed as {@code source supertype} and carries the carets.
  * Below the root, as for an element of {@code List<Sub>}, no view is printed, and such a node gets
  * no source caret. Two differences below one printed node share its caret, numbered for each.
  *
  * <p>A note explains itself in the entities the message already shows. Where the source wildcard is
- * marked on a printed type, the type the reader wrote or the {@code source viewed as} line, the
- * note names the type parameter of the class at that position, which the wildcard takes its bound
- * from. Where it is marked on neither, as below the root of a supertype view, the type parameter
- * belongs to a declaration this message never prints, and the note states the bound and stops.
- * Where the node is one a side does not print, as with the bound an unbounded wildcard leaves
- * implicit, the caret rises to the deepest node that side does print, and for the source a {@code
- * note} says what the reader cannot see there.
+ * marked on a printed type, the type the reader wrote or the {@code source supertype} line, the
+ * note prints the class the wildcard is a type argument of and names the type parameter the
+ * wildcard takes its bound from. Every other type argument of that class that is or holds a
+ * wildcard or a type argument of its own is printed as {@code ...}, so the one {@code ?} printed is
+ * the wildcard meant and a long type is not repeated. Where it is marked on neither, as below the
+ * root of a supertype view, the type parameter belongs to a declaration this message never prints,
+ * and the note states the bound and stops. Where the node is one a side does not print, as with the
+ * bound an unbounded wildcard leaves implicit, the caret rises to the deepest node that side does
+ * print, and for the source a {@code note} says what the reader cannot see there.
  *
  * <h2>The fixes</h2>
  *
- * <p>A {@code fix} line names the declaration it rewrites and the type it declares: the source
- * variable with explicit wildcard bounds, or the target variable with {@code @Nullable} added. Each
- * candidate is checked before it is printed: it is passed to the predicate that rejected the
- * assignment, and it has to print as Java a reader could write, since a type the check accepts may
- * still print {@code capture of ?}. Where the declaration is a local variable of the compilation
- * unit being analyzed, other than a pattern or resource variable, writes its type out before the
- * name, and declares no other variable, the line comes with an Error Prone fix that makes the edit,
- * except in a run that suggests suppressions, which asks for the suppression instead. A parameter
- * or a field gets the line without the edit: its type is a contract that callers, overriders, and
- * other assignments rely on, and the check that accepts the rewrite consults none of them.
+ * <p>A {@code possible fix} line names the declaration it rewrites and the type it declares: the
+ * source variable with explicit wildcard bounds, or the target variable with {@code @Nullable}
+ * added. Each candidate is checked before it is printed: it is passed to the predicate that
+ * rejected the assignment, and it has to print as Java a reader could write, since a type the check
+ * accepts may still print {@code capture of ?}. Where the declaration is a local variable of the
+ * compilation unit being analyzed, other than a pattern or resource variable, writes its type out
+ * before the name, and declares no other variable, the line comes with an Error Prone fix that
+ * makes the edit, except in a run that suggests suppressions, which asks for the suppression
+ * instead. A parameter or a field gets the line without the edit: its type is a contract that
+ * callers, overriders, and other assignments rely on, and the check that accepts the rewrite
+ * consults none of them.
  *
  * <p>The two candidates differ in what they presume. Writing an explicit bound on a wildcard the
  * source declaration already writes is a mechanical fix of that wildcard, so it is offered wherever
@@ -151,7 +156,7 @@ final class NullabilityMismatchMessage {
   private static final String SOURCE_LABEL = "source";
 
   /** The key of the line that prints the supertype of the source type the check compared. */
-  private static final String VIEWED_SOURCE_LABEL = "source viewed as";
+  private static final String VIEWED_SOURCE_LABEL = "source supertype";
 
   /**
    * The key of the line that prints the target type, and of the target node in a numbered entry.
@@ -244,7 +249,7 @@ final class NullabilityMismatchMessage {
                 numbered)
             .lines());
     for (int i = 0; i < listed.size(); i++) {
-      message.append(mismatchDetail(listed.get(i), numbered ? i + 1 : 0, printedView));
+      message.append(mismatchDetail(listed.get(i), numbered ? i + 1 : 0, sourceType, printedView));
     }
     // a numbered entry stands apart from the next, so the list stays readable, and what follows
     // the list stands apart from it in the same way
@@ -275,16 +280,16 @@ final class NullabilityMismatchMessage {
   }
 
   /**
-   * Appends the {@code fix:} line that declares {@code variable} with {@code type}, and adds the
-   * edit to {@code fixes} where {@code variable} is a local variable of the compilation unit being
-   * analyzed, other than a pattern or resource variable, its declaration writes its type out before
-   * the name and declares no other variable, and the run does not suggest suppressions.
+   * Appends the {@code possible fix:} line that declares {@code variable} with {@code type}, and
+   * adds the edit to {@code fixes} where {@code variable} is a local variable of the compilation
+   * unit being analyzed, other than a pattern or resource variable, its declaration writes its type
+   * out before the name and declares no other variable, and the run does not suggest suppressions.
    */
   private void appendFix(
       StringBuilder message, List<SuggestedFix> fixes, Symbol.VarSymbol variable, Type type) {
     message.append(
         String.format(
-            "\n  fix: declare %s as %s",
+            "\n  possible fix: declare %s as %s",
             variable.getSimpleName(), GenericsChecks.prettyTypeForError(type, state)));
     if (config.suggestSuppressions()) {
       // the run asks for the suppression ErrorBuilder adds after these fixes, and patching
@@ -371,7 +376,8 @@ final class NullabilityMismatchMessage {
             : String.format(
                 "%s and %d other position%s",
                 first.path().describe(), others, others == 1 ? "" : "s");
-    String exactly = mustMatchExactly(first) ? "a type argument must match exactly; " : "";
+    String exactly =
+        mustMatchExactly(first) ? "a non-wildcard type argument must be the same type; " : "";
     return String.format(
         "incompatible nullability in %s: %ssource has %s where target requires %s",
         where,
@@ -383,7 +389,7 @@ final class NullabilityMismatchMessage {
   /**
    * Whether {@code mismatch} is a non-null type argument where the target has a {@code @Nullable}
    * one, which reads as a false subtype claim, since every {@code String} is a {@code @Nullable
-   * String}; what fails there is that a type argument has to match exactly.
+   * String}; what fails there is that a non-wildcard type argument must be the same type.
    */
   private boolean mustMatchExactly(NullabilityMismatches.Mismatch mismatch) {
     return mismatch.relation() == NullabilityMismatches.Relation.SAME
@@ -513,7 +519,7 @@ final class NullabilityMismatchMessage {
   }
 
   /**
-   * Returns where {@code mismatch} is marked on the {@code source viewed as} line that prints
+   * Returns where {@code mismatch} is marked on the {@code source supertype} line that prints
    * {@code printedView}, or {@code null} where it is not marked there or no such line is printed.
    */
   private @Nullable TypePath printedViewCaret(
@@ -529,11 +535,15 @@ final class NullabilityMismatchMessage {
    * position and the pair the first line names only for the first entry, and for any mismatch the
    * note about the source wildcard where there is one.
    *
-   * @param printedView the view of the source the {@code source viewed as} line prints, or {@code
+   * @param sourceType the source type the {@code source} line prints
+   * @param printedView the view of the source the {@code source supertype} line prints, or {@code
    *     null} where no such line is printed
    */
   private String mismatchDetail(
-      NullabilityMismatches.Mismatch mismatch, int number, @Nullable Type printedView) {
+      NullabilityMismatches.Mismatch mismatch,
+      int number,
+      Type sourceType,
+      @Nullable Type printedView) {
     String header = number == 0 ? "  " : "  " + number + ". ";
     String body = " ".repeat(header.length());
     StringBuilder detail = new StringBuilder();
@@ -544,10 +554,10 @@ final class NullabilityMismatchMessage {
       detail.append("\n").append(body).append(TARGET_LABEL).append(": ");
       detail.append(targetRequirement(mismatch));
       if (mustMatchExactly(mismatch)) {
-        detail.append(" (a type argument must match exactly)");
+        detail.append(" (a non-wildcard type argument must be the same type)");
       }
     }
-    String note = boundOriginNote(mismatch, printedView);
+    String note = boundOriginNote(mismatch, sourceType, printedView);
     if (note != null) {
       detail.append("\n").append(body).append("note: ").append(note);
     }
@@ -555,10 +565,10 @@ final class NullabilityMismatchMessage {
   }
 
   /**
-   * Says where the source wildcard takes its upper bound from, or returns {@code null} where the
-   * printed node is not a wildcard, its bound is written out, or it is a captured wildcard whose
-   * type variable cannot be named. Where an uncaptured wildcard's type parameter cannot be named,
-   * the note states the bound alone.
+   * Says where the source wildcard takes its upper bound from and what that bound is, or returns
+   * {@code null} where the printed node is not a wildcard, its bound is written out, or it is a
+   * captured wildcard whose type variable cannot be named. Where an uncaptured wildcard's type
+   * parameter cannot be named, the note states the bound alone.
    *
    * <p>A wildcard with no explicit upper bound and a captured one both take a bound the printed
    * type does not state, and a reader who is not told where it comes from reads the two bounds as a
@@ -568,7 +578,7 @@ final class NullabilityMismatchMessage {
    * {@code @NullMarked} code, and also one the configuration names as unannotated.
    */
   private @Nullable String boundOriginNote(
-      NullabilityMismatches.Mismatch mismatch, @Nullable Type printedView) {
+      NullabilityMismatches.Mismatch mismatch, Type sourceType, @Nullable Type printedView) {
     // the node the caret sits on, not the one that differs: the note answers a reader who is
     // looking at a wildcard and reading that the source has a bound the wildcard does not print
     Type.WildcardType wildcard = GenericsUtils.asWildcard(mismatch.sourcePrintedNode());
@@ -585,7 +595,7 @@ final class NullabilityMismatchMessage {
       }
       String note =
           String.format(
-              "the source wildcard is the type argument for type parameter %s of %s",
+              "the wildcard in the source is the type argument for %s of %s",
               capturedTypeVariable.tsym.getSimpleName(), owner.getSimpleName());
       return GenericsUtils.fromUnannotatedMethodOrClass(
               capturedTypeVariable.tsym, config, handler, state)
@@ -599,8 +609,10 @@ final class NullabilityMismatchMessage {
     // it instantiates there; javac's own link, WildcardType.bound, names a type parameter of
     // whatever supertype the wildcard was last substituted into
     TypePath caret = mismatch.sourceCaret();
+    Type printed = sourceType;
     if (caret == null) {
       caret = printedViewCaret(mismatch, printedView);
+      printed = printedView;
     }
     TypePath.Step reachingStep =
         caret == null || caret.isRoot() ? null : caret.steps().get(caret.steps().size() - 1);
@@ -609,25 +621,87 @@ final class NullabilityMismatchMessage {
             ? reachingStep.formal()
             : null;
     Symbol.ClassSymbol owner = typeVariableOwner(formalTypeVariable);
+    String upperBound =
+        GenericsChecks.prettyTypeForError(
+            GenericsUtils.wildcardUpperBound(wildcard, state, config, handler), state);
+    boolean unbounded = wildcard.kind == BoundKind.UNBOUND;
     String source =
-        wildcard.kind == BoundKind.UNBOUND
-            ? "?"
-            : "? super " + GenericsChecks.prettyTypeForError(wildcard.type, state);
-    if (formalTypeVariable == null || owner == null) {
+        unbounded
+            ? "the unbounded wildcard ?"
+            : "the wildcard ? super " + GenericsChecks.prettyTypeForError(wildcard.type, state);
+    String hasBound =
+        unbounded ? " has the upper bound" : " has no upper bound of its own; its upper bound is";
+    if (formalTypeVariable == null || owner == null || caret == null || reachingStep == null) {
       // no type parameter this message prints stands behind the bound: the wildcard sits at no
       // position of a printed type, as below the root of a supertype view (#2197), or the variable
       // it instantiates has no named owner. The note says what the bound is and leaves where it
-      // came from alone
-      // "the source wildcard" rather than the symbol: two printed types carry a ? here, and the
-      // note is about the one the comparison used rather than about a character to go and find
-      return String.format(
-          "the source wildcard has an implicit %s upper bound",
-          GenericsChecks.prettyTypeForError(
-              GenericsUtils.wildcardUpperBound(wildcard, state, config, handler), state));
+      // came from alone. "in the source" says which ? is meant, since two printed types carry one
+      return String.format("%s in the source%s %s (JLS 5.1.10)", source, hasBound, upperBound);
     }
+    // the class the wildcard is a type argument of, printed so the reader can find that ?
+    Type holder =
+        printed == null
+            ? null // diff-coverage: ignore -- a caret is placed only on a printed type
+            : nodeAt(printed, caret.steps().subList(0, caret.steps().size() - 1));
+    String in =
+        holder instanceof Type.ClassType holderClass
+            ? " in " + withOtherTypeArgumentsElided(holderClass, reachingStep.index())
+            : ""; // diff-coverage: ignore -- the caret path reaches the wildcard through its class
     return String.format(
-        "the source %s has no explicit upper bound, so its upper bound is inherited from type parameter %s of %s",
-        source, formalTypeVariable.tsym.getSimpleName(), owner.getSimpleName());
+        "%s%s%s %s type parameter %s of %s, which is %s (JLS 5.1.10)",
+        source,
+        in,
+        hasBound,
+        unbounded ? "of" : "the bound of",
+        formalTypeVariable.tsym.getSimpleName(),
+        owner.getSimpleName(),
+        upperBound);
+  }
+
+  /**
+   * Returns the node of {@code root} that {@code steps} reach, or {@code null} where one of them
+   * finds no such node.
+   */
+  private static @Nullable Type nodeAt(Type root, List<TypePath.Step> steps) {
+    Type node = root;
+    for (TypePath.Step step : steps) {
+      node =
+          switch (step.kind()) {
+            case TYPE_ARGUMENT ->
+                node instanceof Type.ClassType classType
+                        && step.index() < classType.getTypeArguments().size()
+                    ? classType.getTypeArguments().get(step.index())
+                    : null; // diff-coverage: ignore -- the path was recorded on this type
+            case WILDCARD_BOUND, WILDCARD_LOWER_BOUND ->
+                node instanceof Type.WildcardType wildcard ? wildcard.type : null;
+            case ARRAY_ELEMENT -> node instanceof Type.ArrayType array ? array.elemtype : null;
+            case ENCLOSING_TYPE ->
+                node instanceof Type.ClassType classType ? classType.getEnclosingType() : null;
+          };
+      if (node == null) {
+        return null; // diff-coverage: ignore -- the path was recorded on this type
+      }
+    }
+    return node;
+  }
+
+  /**
+   * Prints {@code holder} with its type argument at {@code index} in full, and as {@code ...} every
+   * other type argument that is or holds a wildcard or a type argument of its own, as {@code
+   * BiFunction<String, ?, ...>}. So the one {@code ?} printed is the wildcard a note means, and a
+   * long type the {@code source} line already prints is not repeated.
+   */
+  private String withOtherTypeArgumentsElided(Type.ClassType holder, int index) {
+    List<Type> typeArguments = holder.getTypeArguments();
+    List<String> printed = new ArrayList<>();
+    for (int i = 0; i < typeArguments.size(); i++) {
+      String argument = GenericsChecks.prettyTypeForError(typeArguments.get(i), state);
+      printed.add(
+          i == index || (argument.indexOf('<') < 0 && argument.indexOf('?') < 0)
+              ? argument
+              : "...");
+    }
+    return holder.tsym.getSimpleName() + "<" + String.join(", ", printed) + ">";
   }
 
   /**

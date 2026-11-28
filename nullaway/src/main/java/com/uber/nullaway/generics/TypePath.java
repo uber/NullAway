@@ -66,18 +66,21 @@ final class TypePath {
       return kind == other.kind && index == other.index;
     }
 
-    /** Names this step for a reader, as {@code Map type argument K} or {@code array element}. */
+    /**
+     * Names this step for a reader in the terms of the JLS, as {@code type argument for K of Map}
+     * or {@code component type}.
+     */
     String describe() {
       return switch (kind) {
         case TYPE_ARGUMENT -> {
           if (formal == null || owner == null) {
             yield "type argument " + (index + 1); // diff-coverage: ignore -- the recorder sets both
           }
-          yield owner.getSimpleName() + " type argument " + formal.tsym.getSimpleName();
+          yield "type argument for " + formal.tsym.getSimpleName() + " of " + owner.getSimpleName();
         }
-        case WILDCARD_BOUND -> "wildcard upper bound";
-        case WILDCARD_LOWER_BOUND -> "wildcard lower bound";
-        case ARRAY_ELEMENT -> "array element";
+        case WILDCARD_BOUND -> "upper bound of wildcard";
+        case WILDCARD_LOWER_BOUND -> "lower bound of wildcard";
+        case ARRAY_ELEMENT -> "component type";
         case ENCLOSING_TYPE -> "enclosing type";
       };
     }
@@ -124,9 +127,9 @@ final class TypePath {
   }
 
   /**
-   * Names this path for a reader, as {@code Map type argument V -> List type argument E -> wildcard
-   * upper bound}. The arrow is ASCII so that the diagnostic survives a console encoding that has no
-   * arrow character.
+   * Names this path for a reader, as {@code type argument for V of Map -> type argument for E of
+   * List -> upper bound of wildcard}. The arrow is ASCII so that the diagnostic survives a console
+   * encoding that has no arrow character.
    */
   String describe() {
     return steps.stream().map(Step::describe).collect(Collectors.joining(" -> "));

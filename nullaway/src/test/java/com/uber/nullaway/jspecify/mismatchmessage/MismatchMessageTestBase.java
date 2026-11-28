@@ -12,8 +12,8 @@ import java.util.function.Predicate;
  * nullability diagnostic reported at one line of it.
  *
  * <p>The comparison is exact, so an expected message also states which lines the diagnostic does
- * not carry, such as a {@code fix:} line. A failure prints the expected message beside every
- * diagnostic the compilation reported.
+ * not carry, such as a {@code possible fix:} line. A failure prints the expected message beside
+ * every diagnostic the compilation reported.
  */
 abstract class MismatchMessageTestBase extends NullAwayTestsBase {
 

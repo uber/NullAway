@@ -3,11 +3,11 @@ package com.uber.nullaway.jspecify.mismatchmessage;
 import org.junit.Test;
 
 /**
- * A {@code path:} line, and the first line of the message, name the position of a difference in
- * words: one step per type argument, wildcard bound, array element, or enclosing type, each type
- * argument named by the type parameter its declaration declares. The position is the one the check
- * rejects, so a nullable root or array is compared below its own nullness, and a captured source
- * through its upper bound.
+ * A {@code path:} line, and the first line of the message, name the position of a difference in the
+ * terms of the JLS: one step per type argument, wildcard bound, component type, or enclosing type,
+ * each type argument named by the type parameter it is for and the class that declares it. The
+ * position is the one the check rejects, so a nullable root or array is compared below its own
+ * nullness, and a captured source through its upper bound.
  */
 public class PathTests extends MismatchMessageTestBase {
 
@@ -15,7 +15,7 @@ public class PathTests extends MismatchMessageTestBase {
   public void pathNamesTheTypeParameterTheDeclarationDeclared() {
     assertMessage(
         """
-        incompatible nullability in Result type argument Failure: source has @Nullable String where target requires String
+        incompatible nullability in type argument for Failure of Result: source has @Nullable String where target requires String
             source: Result<String, @Nullable String>
                                    ^^^^^^^^^^^^^^^^
             target: Result<String, String>
@@ -35,7 +35,7 @@ public class PathTests extends MismatchMessageTestBase {
   public void pathRepeatsTheTypeParameterNameAtEveryLevelThatSharesIt() {
     assertMessage(
         """
-        incompatible nullability in List type argument E -> Collection type argument E -> List type argument E: source has @Nullable String where target requires String
+        incompatible nullability in type argument for E of List -> type argument for E of Collection -> type argument for E of List: source has @Nullable String where target requires String
             source: List<Collection<List<@Nullable String>>>
                                          ^^^^^^^^^^^^^^^^
             target: List<Collection<List<String>>>
@@ -54,7 +54,7 @@ public class PathTests extends MismatchMessageTestBase {
   public void pathKeepsTheEnclosingTypeApartFromTheInnerType() {
     assertMessage(
         """
-        incompatible nullability in Inner type argument U: source has @Nullable Integer where target requires Integer
+        incompatible nullability in type argument for U of Inner: source has @Nullable Integer where target requires Integer
             source: Outer<String>.Inner<@Nullable Integer>
                                         ^^^^^^^^^^^^^^^^^
             target: Outer<String>.Inner<Integer>
@@ -76,7 +76,7 @@ public class PathTests extends MismatchMessageTestBase {
   public void twoMismatchesInsideOneTypeArgumentSharePathPrefix() {
     assertMessage(
         """
-        incompatible nullability in Map type argument V -> Map type argument K and 1 other position: source has @Nullable String where target requires String
+        incompatible nullability in type argument for V of Map -> type argument for K of Map and 1 other position: source has @Nullable String where target requires String
             source: Map<String, Map<@Nullable String, @Nullable Integer>>
                                     ^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^
                                     1                 2
@@ -84,11 +84,11 @@ public class PathTests extends MismatchMessageTestBase {
                                     ^^^^^^  ^^^^^^^
                                     1       2
          \s
-            1. path: Map type argument V -> Map type argument K
+            1. path: type argument for V of Map -> type argument for K of Map
                source: @Nullable String
                target: String
          \s
-            2. path: Map type argument V -> Map type argument V
+            2. path: type argument for V of Map -> type argument for V of Map
                source: @Nullable Integer
                target: Integer
         """,
@@ -105,7 +105,7 @@ public class PathTests extends MismatchMessageTestBase {
   public void mismatchesAtDifferentDepthsEachGetTheirOwnPath() {
     assertMessage(
         """
-        incompatible nullability in Map type argument K and 1 other position: source has @Nullable String where target requires String
+        incompatible nullability in type argument for K of Map and 1 other position: source has @Nullable String where target requires String
             source: Map<@Nullable String, List<? extends Collection<@Nullable Integer>>>
                         ^^^^^^^^^^^^^^^^                            ^^^^^^^^^^^^^^^^^
                         1                                           2
@@ -113,11 +113,11 @@ public class PathTests extends MismatchMessageTestBase {
                         ^^^^^^                            ^^^^^^^
                         1                                 2
          \s
-            1. path: Map type argument K
+            1. path: type argument for K of Map
                source: @Nullable String
                target: String
          \s
-            2. path: Map type argument V -> List type argument E -> wildcard upper bound -> Collection type argument E
+            2. path: type argument for V of Map -> type argument for E of List -> upper bound of wildcard -> type argument for E of Collection
                source: @Nullable Integer
                target: Integer
         """,
@@ -135,7 +135,7 @@ public class PathTests extends MismatchMessageTestBase {
   public void pathReachesATypeArgumentOfAnArrayElement() {
     assertMessage(
         """
-        incompatible nullability in array element -> List type argument E: a type argument must match exactly; source has String where target requires @Nullable String
+        incompatible nullability in component type -> type argument for E of List: a non-wildcard type argument must be the same type; source has String where target requires @Nullable String
             source: List<String> []
                          ^^^^^^
             target: @Nullable List<@Nullable String> []
@@ -153,7 +153,7 @@ public class PathTests extends MismatchMessageTestBase {
   public void pathDescendsIntoEveryDimensionOfANestedArray() {
     assertMessage(
         """
-        incompatible nullability in array element -> array element: source has @Nullable Integer where target requires Integer
+        incompatible nullability in component type -> component type: source has @Nullable Integer where target requires Integer
             source: @Nullable Integer [] []
                     ^^^^^^^^^^^^^^^^^
             target: Integer @Nullable [] []
@@ -171,7 +171,7 @@ public class PathTests extends MismatchMessageTestBase {
   public void pathDescendsIntoEveryDimensionOfAThreeDimensionalArray() {
     assertMessage(
         """
-        incompatible nullability in array element -> array element -> array element: source has @Nullable Integer where target requires Integer
+        incompatible nullability in component type -> component type -> component type: source has @Nullable Integer where target requires Integer
             source: @Nullable Integer [] [] []
                     ^^^^^^^^^^^^^^^^^
             target: Integer @Nullable [] [] []
@@ -189,13 +189,13 @@ public class PathTests extends MismatchMessageTestBase {
   public void aNullableSourceIsComparedBelowItsOwnNullness() {
     assertMessage(
         """
-        incompatible nullability in Collection type argument E -> wildcard upper bound: source has @Nullable Object where target requires Object
+        incompatible nullability in type argument for E of Collection -> upper bound of wildcard: source has @Nullable Object where target requires Object
             source: @Nullable List<?>
                                    ^
             target: Collection<? extends Object>
                                          ^^^^^^
-            note: the source ? has no explicit upper bound, so its upper bound is inherited from type parameter E of List
-            fix: declare l as @Nullable List<? extends Object>
+            note: the unbounded wildcard ? in List<?> has the upper bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
+            possible fix: declare l as @Nullable List<? extends Object>
         """,
         """
         static void take(Collection<? extends Object> c) {}
@@ -212,7 +212,7 @@ public class PathTests extends MismatchMessageTestBase {
   public void aNullableTargetIsComparedBelowItsOwnNullness() {
     assertMessage(
         """
-        incompatible nullability in List type argument E: source has @Nullable String where target requires String
+        incompatible nullability in type argument for E of List: source has @Nullable String where target requires String
             source: List<@Nullable String>
                          ^^^^^^^^^^^^^^^^
             target: @Nullable List<String>
@@ -231,7 +231,7 @@ public class PathTests extends MismatchMessageTestBase {
   public void pathNamesOnlyTheTypeArgumentTheCheckRejects() {
     assertMessage(
         """
-        incompatible nullability in Pair type argument A: source has @Nullable String where target requires String
+        incompatible nullability in type argument for A of Pair: source has @Nullable String where target requires String
             source: Pair<@Nullable String, Integer []>
                          ^^^^^^^^^^^^^^^^
             target: Pair<String, ? extends @Nullable Integer []>
@@ -251,12 +251,12 @@ public class PathTests extends MismatchMessageTestBase {
   public void aCapturedSourceIsComparedThroughItsUpperBound() {
     assertMessage(
         """
-        incompatible nullability in List type argument E: source has @Nullable String where target requires String
+        incompatible nullability in type argument for E of List: source has @Nullable String where target requires String
             source: capture of ? extends List<@Nullable String>
                                               ^^^^^^^^^^^^^^^^
             target: List<String>
                          ^^^^^^
-            fix: declare l as List<@Nullable String>
+            possible fix: declare l as List<@Nullable String>
           Did you mean 'List<@Nullable String> l = wl.get(0);'?
         """,
         """
@@ -271,7 +271,7 @@ public class PathTests extends MismatchMessageTestBase {
   public void aCapturedArgumentIsComparedThroughItsUpperBound() {
     assertMessage(
         """
-        incompatible nullability in List type argument E: source has @Nullable String where target requires String
+        incompatible nullability in type argument for E of List: source has @Nullable String where target requires String
             source: List<@Nullable String>
                          ^^^^^^^^^^^^^^^^
             target: List<String>
@@ -290,7 +290,7 @@ public class PathTests extends MismatchMessageTestBase {
   public void pathCrossesAWildcardLowerBound() {
     assertMessage(
         """
-        incompatible nullability in List type argument E -> wildcard lower bound -> List type argument E -> wildcard upper bound: source has Object where target requires a supertype of @Nullable Object
+        incompatible nullability in type argument for E of List -> lower bound of wildcard -> type argument for E of List -> upper bound of wildcard: source has Object where target requires a supertype of @Nullable Object
             source: List<? super List<? extends Object>>
                                                 ^^^^^^
             target: List<? super List<?>>

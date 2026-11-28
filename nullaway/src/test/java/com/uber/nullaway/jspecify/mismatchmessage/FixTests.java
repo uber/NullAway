@@ -12,10 +12,10 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 /**
- * A {@code fix:} line comes with an Error Prone fix that rewrites the type the named declaration
- * writes, where that declaration is a local variable of the compilation unit being analyzed, other
- * than a pattern or resource variable, writes its type out before the name, and declares no other
- * variable, and the run does not suggest suppressions.
+ * A {@code possible fix:} line comes with an Error Prone fix that rewrites the type the named
+ * declaration writes, where that declaration is a local variable of the compilation unit being
+ * analyzed, other than a pattern or resource variable, writes its type out before the name, and
+ * declares no other variable, and the run does not suggest suppressions.
  */
 public class FixTests {
 

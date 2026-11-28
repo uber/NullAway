@@ -33,17 +33,17 @@ public class MismatchMessageWorkTests {
               }
               void assignment() {
                 List<?> l = make();
-                // BUG: Diagnostic contains: fix: declare l as List<? extends Object>
+                // BUG: Diagnostic contains: possible fix: declare l as List<? extends Object>
                 Collection<? extends Object> c = l;
               }
               void argument() {
                 List<?> l = make();
-                // BUG: Diagnostic contains: fix: declare l as List<? extends Object>
+                // BUG: Diagnostic contains: possible fix: declare l as List<? extends Object>
                 take(l);
               }
               Collection<? extends Object> returned() {
                 List<?> l = make();
-                // BUG: Diagnostic contains: fix: declare l as List<? extends Object>
+                // BUG: Diagnostic contains: possible fix: declare l as List<? extends Object>
                 return l;
               }
             }
@@ -66,11 +66,11 @@ public class MismatchMessageWorkTests {
               List<?> field = List.of();
               static void take(Collection<? extends Object> c) {}
               void parameter(List<?> l) {
-                // BUG: Diagnostic contains: fix: declare l as List<? extends Object>
+                // BUG: Diagnostic contains: possible fix: declare l as List<? extends Object>
                 take(l);
               }
               void field() {
-                // BUG: Diagnostic contains: fix: declare field as List<? extends Object>
+                // BUG: Diagnostic contains: possible fix: declare field as List<? extends Object>
                 take(field);
               }
             }
