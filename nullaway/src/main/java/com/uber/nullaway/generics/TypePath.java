@@ -69,13 +69,13 @@ final class TypePath {
     /** Names this step for a reader, as {@code Map type argument K} or {@code array element}. */
     String describe() {
       return switch (kind) {
-        case TYPE_ARGUMENT ->
-            formal == null || owner == null
-                ? "type argument "
-                    + (index
-                        + 1) // diff-coverage: ignore -- every step the recorder builds carries its
-                // formal and owner
-                : owner.getSimpleName() + " type argument " + formal.tsym.getSimpleName();
+        case TYPE_ARGUMENT -> {
+          if (formal == null || owner == null) {
+            yield "type argument "
+                + (index + 1); // diff-coverage: ignore -- the recorder names both
+          }
+          yield owner.getSimpleName() + " type argument " + formal.tsym.getSimpleName();
+        }
         case WILDCARD_BOUND -> "wildcard upper bound";
         case WILDCARD_LOWER_BOUND -> "wildcard lower bound";
         case ARRAY_ELEMENT -> "array element";
@@ -100,13 +100,6 @@ final class TypePath {
   /** Returns this path extended by {@code step}. */
   TypePath then(Step step) {
     return new TypePath(ImmutableList.<Step>builder().addAll(steps).add(step).build());
-  }
-
-  /** Returns this path extended by every step of {@code relative}, in order. */
-  TypePath append(TypePath relative) {
-    return relative.isRoot()
-        ? this // diff-coverage: ignore -- append is called only with a non-root path
-        : new TypePath(ImmutableList.<Step>builder().addAll(steps).addAll(relative.steps).build());
   }
 
   /** Returns the descents from the root, in order. */

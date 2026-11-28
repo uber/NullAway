@@ -1,5 +1,6 @@
 package com.uber.nullaway.jspecify.mismatchmessage;
 
+import java.util.Map;
 import org.junit.Test;
 
 /**
@@ -96,6 +97,73 @@ public class ViewedSourceTests extends MismatchMessageTestBase {
         void test(Sub s) {
           // BUG: Diagnostic matches: MESSAGE
           take(s);
+        }
+        """);
+  }
+
+  @Test
+  public void
+      aTypeTheSubclassDeclarationWritesIsMarkedOnTheViewedSourceEvenWhereTheReaderWroteIt() {
+    assertMessages(
+        Map.of(
+            "SELF",
+            """
+            incompatible nullability in Base type argument T: a type argument must match exactly; source has Sub where target requires @Nullable Sub
+                source:           Sub
+                source viewed as: Base<Sub>
+                                       ^^^
+                target:           Base<@Nullable Sub>
+                                       ^^^^^^^^^^^^^
+            """,
+            "ARGUMENT",
+            """
+            incompatible nullability in Base type argument T: a type argument must match exactly; source has Sub where target requires @Nullable Sub
+                source:           Holder<Sub>
+                source viewed as: Base<Sub>
+                                       ^^^
+                target:           Base<@Nullable Sub>
+                                       ^^^^^^^^^^^^^
+            """),
+        """
+        interface Base<T extends @Nullable Object> {}
+        static final class Sub implements Base<Sub> {}
+        static final class Holder<H extends @Nullable Object> implements Base<Sub> {}
+        static void take(Base<@Nullable Sub> b) {}
+        void self(Sub s) {
+          // BUG: Diagnostic matches: SELF
+          take(s);
+        }
+        void argument(Holder<Sub> h) {
+          // BUG: Diagnostic matches: ARGUMENT
+          take(h);
+        }
+        """);
+  }
+
+  @Test
+  public void eachComponentOfAnIntersectionTargetIsComparedUnderItsOwnView() {
+    assertMessage(
+        """
+        incompatible nullability in A type argument T and 1 other position: source has @Nullable String where target requires String
+            source: B
+            target: A<String> & D<String>
+         \s
+            1. path: A type argument T
+               source: @Nullable String
+               target: String
+         \s
+            2. path: D type argument T
+               source: @Nullable String
+               target: String
+        """,
+        """
+        interface A<T extends @Nullable Object> {}
+        interface D<T extends @Nullable Object> {}
+        static class B implements A<@Nullable String>, D<@Nullable String> {}
+        static void test(Object o) {
+          var x = (A<String> & D<String>) o;
+          // BUG: Diagnostic matches: MESSAGE
+          x = new B();
         }
         """);
   }

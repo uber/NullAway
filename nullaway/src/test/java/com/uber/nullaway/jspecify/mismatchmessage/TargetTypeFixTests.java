@@ -118,10 +118,28 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
                               ^^^^^^
                 fix: declare d as Outer<@Nullable String>.Inner
               Did you mean 'Outer<@Nullable String>.Inner d = src;'?
+            """,
+            "WILDCARD_LOWER_BOUND",
+            """
+            incompatible nullability in List type argument E -> wildcard lower bound -> List type argument E: source has @Nullable String where target requires String
+                source: List<capture of ? super List<@Nullable String>>
+                                                     ^^^^^^^^^^^^^^^^
+                target: List<? super List<String>>
+                                          ^^^^^^
+                fix: declare l as List<? super List<@Nullable String>>
+              Did you mean 'List<? super List<@Nullable String>> l = lower();'?
             """),
         """
         static class Outer<T extends @Nullable Object> {
           class Inner {}
+        }
+        static List<? super List<@Nullable String>> lower() {
+          throw new RuntimeException();
+        }
+        void wildcardLowerBound() {
+          // BUG: Diagnostic matches: WILDCARD_LOWER_BOUND
+          List<? super List<String>> l = lower();
+          l.hashCode();
         }
         void wildcardBound(List<?> list) {
           // BUG: Diagnostic matches: WILDCARD_BOUND

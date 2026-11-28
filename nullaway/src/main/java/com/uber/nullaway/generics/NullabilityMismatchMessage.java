@@ -2,6 +2,7 @@ package com.uber.nullaway.generics;
 
 import static com.uber.nullaway.generics.TypeMetadataBuilder.TYPE_METADATA_BUILDER;
 
+import com.google.common.base.Verify;
 import com.google.errorprone.VisitorState;
 import com.google.errorprone.fixes.SuggestedFix;
 import com.google.errorprone.util.ASTHelpers;
@@ -73,10 +74,6 @@ import org.jspecify.annotations.Nullable;
  * {@code @Nullable String}, so there the line says first that a type argument has to match exactly.
  * Where the target bounds a {@code ? super} wildcard, the target side reads {@code a supertype of}
  * that bound.
- *
- * <p>Where the check records no position, the message is the two types and the subtype relation
- * between them, opening {@code incompatible types:}, which is all that can be said about a
- * difference nothing located.
  *
  * <h2>The caret</h2>
  *
@@ -182,9 +179,6 @@ final class NullabilityMismatchMessage {
    * Builds the diagnostic for an assignment, a return, or an argument the nullability check
    * rejected.
    *
-   * <p>Where the check records no rejected position, the message is the two types and the subtype
-   * relation between them, which is all that can be said about a difference nothing located.
-   *
    * @param targetType the type the pseudo-assignment assigns to
    * @param sourceType the type of the value assigned
    * @param targetTypeDeclaration the declaration of a variable whose type is {@code targetType}
@@ -198,16 +192,17 @@ final class NullabilityMismatchMessage {
       Type sourceType,
       @Nullable VariableTree targetTypeDeclaration,
       @Nullable ExpressionTree sourceExpression) {
-    NullabilityMismatches recorded = new NullabilityMismatches(targetType, sourceType);
+    NullabilityMismatches recorded =
+        new NullabilityMismatches(targetType, sourceType, state.getTypes(), config);
     new CheckIdenticalNullabilityVisitor(state, checks, config, handler, recorded)
         .isSubtype(targetType, sourceType);
     List<NullabilityMismatches.Mismatch> mismatches = recorded.mismatches();
-    if (mismatches.isEmpty()) {
-      return new Report(
-          plainIncompatibleTypesMessage(targetType, sourceType),
-          List.of()); // diff-coverage: ignore -- every false result of the visitor comes from a
-      // reject call, so a rejection records a position
-    }
+    // the visitor returns false only after a reject call, and the caller saw it return false
+    Verify.verify(
+        !mismatches.isEmpty(),
+        "the check rejected %s for %s without recording a position",
+        sourceType,
+        targetType);
     List<NullabilityMismatches.Mismatch> listed =
         mismatches.size() > MAX_LISTED_MISMATCHES
             ? mismatches.subList(0, MAX_LISTED_MISMATCHES)
@@ -389,32 +384,6 @@ final class NullabilityMismatchMessage {
                 state.getPath().getCompilationUnit().getSourceFile())
         ? variable
         : null;
-  }
-
-  /**
-   * Builds the message for a difference the traversal did not locate: the two types, and the
-   * supertype view that lines them up where their erasures differ.
-   */
-  private String plainIncompatibleTypesMessage(Type targetType, Type sourceType) {
-    String prettySourceType = GenericsChecks.prettyTypeForError(sourceType, state);
-    String prettyTargetType = GenericsChecks.prettyTypeForError(targetType, state);
-    String result =
-        String.format(
-            "incompatible types: %s cannot be converted to %s", prettySourceType, prettyTargetType);
-    if (!ASTHelpers.isSameType(targetType, sourceType, state)
-        && targetType.getKind() == TypeKind.DECLARED
-        && sourceType.getKind() == TypeKind.DECLARED
-        && targetType.asElement() instanceof Symbol.ClassSymbol classSymbol) {
-      Type asSuper =
-          TypeSubstitutionUtils.asSuper(state.getTypes(), sourceType, classSymbol, config);
-      if (asSuper != null) {
-        result +=
-            String.format(
-                " (%s is a subtype of %s)",
-                prettySourceType, GenericsChecks.prettyTypeForError(asSuper, state));
-      }
-    }
-    return result;
   }
 
   /**
@@ -628,8 +597,7 @@ final class NullabilityMismatchMessage {
           : note;
     }
     if (wildcard.kind == BoundKind.EXTENDS) {
-      return null; // diff-coverage: ignore -- a ? extends wildcard prints its bound, so the caret
-      // goes below it
+      return null; // diff-coverage: ignore -- a caret goes below a written bound
     }
     // the step that reached the wildcard in the type the reader wrote names the type parameter it
     // instantiates there; javac's own link, WildcardType.bound, names a type parameter of whatever
@@ -700,8 +668,7 @@ final class NullabilityMismatchMessage {
       }
       rewrittenTargetType = replaceAt(rewrittenTargetType, targetNodePath.steps(), 0, rewritten);
       if (rewrittenTargetType == null) {
-        return null; // diff-coverage: ignore -- a path from the recorder always addresses a node
-        // the type has
+        return null; // diff-coverage: ignore -- see replaceAt
       }
     }
     return isDeclarable(rewrittenTargetType)
@@ -728,14 +695,14 @@ final class NullabilityMismatchMessage {
         return TypeSubstitutionUtils.typeWithAnnot(target, annotation.type);
       }
     }
-    return null; // diff-coverage: ignore -- isNullableAnnotated is true only where a nullable
-    // annotation is present
+    return null; // diff-coverage: ignore -- source carries a nullable annotation
   }
 
   /**
    * Returns {@code type} with the node that {@code steps} reach, starting at {@code from}, replaced
-   * by {@code replacement}, or {@code null} where {@code type} prints no node there, as for the
-   * bound an unbounded wildcard leaves implicit.
+   * by {@code replacement}, or {@code null} where {@code type} has no such node. A path the
+   * recorder gives a target node it located always reaches a node, since the recorder follows the
+   * written target by position and a replacement keeps the shape of the type.
    *
    * <p>A path names the node because one {@code Type} instance can fill several positions, as one
    * {@code String} does in {@code Map<String, String>}, and only one of them is to change.
@@ -746,62 +713,50 @@ final class NullabilityMismatchMessage {
       return replacement;
     }
     TypePath.Step step = steps.get(from);
-    switch (step.kind()) {
+    Type child =
+        switch (step.kind()) {
+          case TYPE_ARGUMENT ->
+              type instanceof Type.ClassType classType
+                      && step.index() < classType.getTypeArguments().size()
+                  ? classType.getTypeArguments().get(step.index())
+                  : null;
+          case ENCLOSING_TYPE ->
+              type instanceof Type.ClassType classType ? classType.getEnclosingType() : null;
+          case WILDCARD_BOUND, WILDCARD_LOWER_BOUND ->
+              type instanceof Type.WildcardType wildcard
+                      && wildcard.kind
+                          == (step.kind() == TypePath.Step.Kind.WILDCARD_BOUND
+                              ? BoundKind.EXTENDS
+                              : BoundKind.SUPER)
+                  ? wildcard.type
+                  : null;
+          case ARRAY_ELEMENT ->
+              type instanceof Type.ArrayType arrayType ? arrayType.elemtype : null;
+        };
+    if (child == null) {
+      return null; // diff-coverage: ignore -- see the method comment
+    }
+    Type replaced = replaceAt(child, steps, from + 1, replacement);
+    if (replaced == null) {
+      return null; // diff-coverage: ignore -- see the method comment
+    }
+    return switch (step.kind()) {
       case TYPE_ARGUMENT -> {
-        if (!(type instanceof Type.ClassType classType)
-            || step.index() >= classType.getTypeArguments().size()) {
-          return null; // diff-coverage: ignore -- a path from the recorder always addresses a node
-          // the type has
-        }
+        Type.ClassType classType = (Type.ClassType) type;
         List<Type> typeArguments = new ArrayList<>(classType.getTypeArguments());
-        Type typeArgument =
-            replaceAt(typeArguments.get(step.index()), steps, from + 1, replacement);
-        if (typeArgument == null) {
-          return null; // diff-coverage: ignore -- a path from the recorder always addresses a node
-          // the type has
-        }
-        typeArguments.set(step.index(), typeArgument);
-        return TYPE_METADATA_BUILDER.createClassType(
+        typeArguments.set(step.index(), replaced);
+        yield TYPE_METADATA_BUILDER.createClassType(
             classType, classType.getEnclosingType(), typeArguments);
       }
       case ENCLOSING_TYPE -> {
-        if (!(type instanceof Type.ClassType classType)) {
-          return null; // diff-coverage: ignore -- a path from the recorder always addresses a node
-          // the type has
-        }
-        Type enclosingType = replaceAt(classType.getEnclosingType(), steps, from + 1, replacement);
-        return enclosingType == null
-            ? null // diff-coverage: ignore -- a path from the recorder always addresses a node the
-            // type has
-            : TYPE_METADATA_BUILDER.createClassType(
-                classType, enclosingType, classType.getTypeArguments());
+        Type.ClassType classType = (Type.ClassType) type;
+        yield TYPE_METADATA_BUILDER.createClassType(
+            classType, replaced, classType.getTypeArguments());
       }
-      case WILDCARD_BOUND -> {
-        if (!(type instanceof Type.WildcardType wildcard) || wildcard.kind != BoundKind.EXTENDS) {
-          return null; // diff-coverage: ignore -- a path from the recorder always addresses a node
-          // the type has
-        }
-        Type bound = replaceAt(wildcard.type, steps, from + 1, replacement);
-        return bound == null ? null : TYPE_METADATA_BUILDER.createWildcardType(wildcard, bound);
-      }
-      case WILDCARD_LOWER_BOUND -> {
-        // a lower bound accepts less once it is @Nullable, so no fix adds the annotation there
-        return null;
-      }
-      case ARRAY_ELEMENT -> {
-        if (!(type instanceof Type.ArrayType arrayType)) {
-          return null; // diff-coverage: ignore -- a path from the recorder always addresses a node
-          // the type has
-        }
-        Type elementType = replaceAt(arrayType.elemtype, steps, from + 1, replacement);
-        return elementType == null
-            ? null // diff-coverage: ignore -- a path from the recorder always addresses a node the
-            // type has
-            : TYPE_METADATA_BUILDER.createArrayType(arrayType, elementType);
-      }
-    }
-    throw new AssertionError(
-        step.kind()); // diff-coverage: ignore -- the switch covers every step kind
+      case WILDCARD_BOUND, WILDCARD_LOWER_BOUND ->
+          TYPE_METADATA_BUILDER.createWildcardType((Type.WildcardType) type, replaced);
+      case ARRAY_ELEMENT -> TYPE_METADATA_BUILDER.createArrayType((Type.ArrayType) type, replaced);
+    };
   }
 
   /**
@@ -838,8 +793,7 @@ final class NullabilityMismatchMessage {
               mismatch.sourceNode().getAnnotationMirrors().stream(), config)) {
         // the bound to write out is not a class type, or writing it out would not make the source
         // wildcard non-null, which is the only fix this method knows
-        continue; // diff-coverage: ignore -- the check rejects an upper bound only where the source
-        // is @Nullable and the target is not
+        continue; // diff-coverage: ignore -- the check rejects only these
       }
       boundForWildcard.put(sourceWildcard, targetUpperBound);
     }
@@ -911,14 +865,12 @@ final class NullabilityMismatchMessage {
 
         @Override
         public Boolean visitCapturedType(Type.CapturedType t, @Nullable Void unused) {
-          return false; // diff-coverage: ignore -- a type holding a capture is no variable's
-          // declared type, so sourceDeclaration rejects it first
+          return false; // diff-coverage: ignore -- no variable declares a capture
         }
 
         @Override
         public Boolean visitErrorType(Type.ErrorType t, @Nullable Void unused) {
-          return false; // diff-coverage: ignore -- an unresolved type stops compilation before
-          // NullAway runs
+          return false; // diff-coverage: ignore -- javac stops first
         }
 
         @Override

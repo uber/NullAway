@@ -1,8 +1,12 @@
 package com.uber.nullaway.generics;
 
+import static com.uber.nullaway.NullabilityUtil.castToNonNull;
+
 import com.sun.tools.javac.code.BoundKind;
 import com.sun.tools.javac.code.Symbol;
 import com.sun.tools.javac.code.Type;
+import com.sun.tools.javac.code.Types;
+import com.uber.nullaway.Config;
 import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -20,11 +24,14 @@ import org.jspecify.annotations.Nullable;
  * path} line, in the classes it compared. The type the reader wrote is where a caret goes, and the
  * check does not always compare that type: it views a source {@code ArrayList<@Nullable String>} as
  * the {@code List<@Nullable String>} a target {@code List<String>} names. So every step is also
- * followed in the written type: by position where the written node has the shape of the compared
- * one, and by instance where it does not, since a node the view carried over from the written type
- * is the same {@code Type} object there. A node the view built itself, such as the {@code
- * List<@Nullable String>} a subclass declared as {@code Sub extends Base<List<@Nullable String>>}
- * passes to {@code Base}, sits nowhere in the written type and gets no caret there.
+ * followed in the written type. Where the written node is what the check compared, the step is
+ * followed by position. Where the check views a written class as a supertype, the step is followed
+ * in the supertype the class declares, until that reaches one of the class's own type variables:
+ * the view holds the written type argument for that variable there, as {@code ArrayList<E>} hands
+ * {@code List} its {@code E}, and the step goes on by position in that argument. A node the
+ * declaration writes itself, such as the {@code List<@Nullable String>} in {@code Sub extends
+ * Base<List<@Nullable String>>} or the {@code Sub} in {@code Sub implements Base<Sub>}, sits
+ * nowhere in the written type and gets no caret there.
  */
 final class NullabilityMismatches {
 
@@ -42,8 +49,7 @@ final class NullabilityMismatches {
       return switch (this) {
         case SAME -> SAME;
         case SUBTYPE -> SUPERTYPE;
-        case SUPERTYPE ->
-            SUBTYPE; // diff-coverage: ignore -- the visitor rejects only SAME and SUBTYPE
+        case SUPERTYPE -> SUBTYPE; // diff-coverage: ignore -- only SAME and SUBTYPE are rejected
       };
     }
   }
@@ -91,20 +97,35 @@ final class NullabilityMismatches {
    *
    * <p>{@code LOCATED}: {@code node} sits at {@code path} and the printer shows it. {@code HIDDEN}:
    * the comparison went below a bound the printer does not show, and {@code node} is the wildcard
-   * at {@code path} that hides it, which is where a caret goes for everything below. {@code LOST}:
-   * the comparison reached a node the written type does not hold, and {@code node} is the nearest
-   * enclosing node it does hold, at {@code path}.
+   * at {@code path} that hides it, which is where a caret goes for everything below. {@code
+   * DECLARED}: the check views {@code node}, the written class at {@code path}, as a supertype, and
+   * the comparison stands at {@code declared} in the supertype that class declares. {@code LOST}:
+   * the comparison reached a node the written type does not hold.
+   *
+   * @param declared the node of the declared supertype where the comparison stands, for {@code
+   *     DECLARED} only
    */
-  private record Track(State state, Type node, TypePath path) {
+  private record Track(State state, Type node, TypePath path, @Nullable Type declared) {
 
     enum State {
       LOCATED,
       HIDDEN,
+      DECLARED,
       LOST
     }
 
     static Track located(Type node, TypePath path) {
-      return new Track(State.LOCATED, node, path);
+      return new Track(State.LOCATED, node, path, null);
+    }
+
+    /** Returns the track where the comparison leaves the written type at {@code track}. */
+    static Track lost(Track track) {
+      return new Track(State.LOST, track.node(), track.path(), null);
+    }
+
+    /** Returns where a caret goes for this track, or {@code null} where it gets none. */
+    @Nullable TypePath caret() {
+      return state == State.LOCATED || state == State.HIDDEN ? path : null;
     }
   }
 
@@ -148,10 +169,15 @@ final class NullabilityMismatches {
 
   private final List<Mismatch> mismatches = new ArrayList<>();
 
+  private final Types types;
+  private final Config config;
+
   /**
    * Starts a record of the comparison of {@code sourceType} against {@code targetType}, as written.
    */
-  NullabilityMismatches(Type targetType, Type sourceType) {
+  NullabilityMismatches(Type targetType, Type sourceType, Types types, Config config) {
+    this.types = types;
+    this.config = config;
     this.frame =
         new Frame(
             TypePath.root(),
@@ -175,29 +201,60 @@ final class NullabilityMismatches {
   }
 
   /**
-   * Notes that the check compares {@code lhs} against {@code rhsView}, the right side {@code rhs}
-   * viewed as the class of {@code lhs}. At the root of the source, a view of another class is what
-   * a caret goes into where the written source does not hold the compared node. Returns the frame
-   * to restore once the comparison ends.
+   * Notes that the check compares the left side against {@code rhsView}, the right side {@code rhs}
+   * viewed as the class of the left side. At the root of the source, a view of another class is
+   * what a caret goes into where the written source does not hold the compared node. Returns the
+   * frame to restore once the comparison ends.
    */
   Frame enterClassComparison(Type rhs, Type rhsView) {
     Frame saved = frame;
-    if (frame.view() == null
+    Type viewedSource = frame.viewedSource();
+    Track view = frame.view();
+    if (view == null
         && !frame.swapped()
         && frame.targetSteps().isRoot()
         && !rhsView.tsym.equals(rhs.tsym)) {
-      frame =
-          new Frame(
-              frame.targetSteps(),
-              frame.target(),
-              frame.source(),
-              rhsView,
-              Track.located(rhsView, TypePath.root()),
-              frame.sourceShown(),
-              frame.swapped(),
-              frame.bound());
+      viewedSource = rhsView;
+      view = Track.located(rhsView, TypePath.root());
     }
+    Track target = frame.target();
+    Track source = frame.source();
+    if (frame.swapped()) {
+      target = viewedAs(target, rhs, rhsView);
+    } else {
+      source = viewedAs(source, rhs, rhsView);
+      view = view == null ? null : viewedAs(view, rhs, rhsView);
+    }
+    frame =
+        new Frame(
+            frame.targetSteps(),
+            target,
+            source,
+            viewedSource,
+            view,
+            frame.sourceShown(),
+            frame.swapped(),
+            frame.bound());
     return saved;
+  }
+
+  /**
+   * Returns {@code track} for a comparison that views {@code rhs}, the node {@code track} stands
+   * at, as {@code rhsView}: where that is another class, the comparison goes on in the supertype
+   * the written class declares.
+   */
+  private Track viewedAs(Track track, Type rhs, Type rhsView) {
+    if (track.state() != Track.State.LOCATED
+        || !(track.node() instanceof Type.ClassType written)
+        || !written.tsym.equals(rhs.tsym)
+        || written.tsym.equals(rhsView.tsym)
+        || !(rhsView.tsym instanceof Symbol.ClassSymbol viewClass)) {
+      return track;
+    }
+    Type declared = TypeSubstitutionUtils.asSuper(types, written.tsym.type, viewClass, config);
+    return declared == null
+        ? Track.lost(track)
+        : new Track(Track.State.DECLARED, written, track.path(), declared);
   }
 
   /** Steps into type argument {@code index} of {@code lhs} and of {@code rhsView}. */
@@ -252,7 +309,7 @@ final class NullabilityMismatches {
   /**
    * Steps into the lower bound of {@code lhsWildcard} and, where {@code rhsWildcard} is not {@code
    * null}, of that wildcard too, and swaps the sides: the check goes on to ask whether {@code
-   * rhsBound} is a subtype of {@code lhsBound}, so its left side is then the source.
+   * lhsBound} is a subtype of {@code rhsBound}, so its left side is then the source.
    */
   Frame enterLowerBounds(
       Type lhsWildcard, Type lhsBound, @Nullable Type rhsWildcard, Type rhsBound) {
@@ -284,9 +341,9 @@ final class NullabilityMismatches {
     boolean swapped = frame.swapped();
     Type targetNode = swapped ? rhsNode : lhsNode;
     Type sourceNode = swapped ? lhsNode : rhsNode;
-    Located target = locate(frame.target());
-    Located source = locate(frame.source());
-    Located view = frame.view() == null ? null : locate(frame.view());
+    Track target = frame.target();
+    Track source = frame.source();
+    Track view = frame.view();
     BoundComparison bound = frame.bound();
     mismatches.add(
         new Mismatch(
@@ -294,12 +351,12 @@ final class NullabilityMismatches {
             frame.targetSteps(),
             targetNode,
             sourceNode,
-            target == null || target.hidden() ? null : target.path(),
-            target == null ? null : target.path(),
-            source == null ? null : source.path(),
+            target.state() == Track.State.LOCATED ? target.path() : null,
+            target.caret(),
+            source.caret(),
             frame.viewedSource(),
-            view == null ? null : view.path(),
-            source != null ? source.node() : frame.sourceShown(),
+            view == null ? null : view.caret(),
+            source.caret() != null ? source.node() : frame.sourceShown(),
             bound == null ? null : bound.sourceWildcard(),
             bound == null ? null : bound.targetUpperBound()));
   }
@@ -375,112 +432,134 @@ final class NullabilityMismatches {
   }
 
   /**
-   * Follows {@code step} of the comparison in the written type {@code track} follows: by position
-   * where the written node has the shape of the compared one, and otherwise by finding the compared
-   * child as an instance inside the nearest written node.
+   * Follows {@code step} of the comparison in the written type {@code track} follows, as the class
+   * comment describes.
    */
   private static Track follow(Track track, Step step) {
-    switch (track.state()) {
-      case HIDDEN -> {
-        return track;
-      }
-      case LOST -> {
-        return relocate(track, step.child());
-      }
+    return switch (track.state()) {
+      case HIDDEN, LOST -> track;
+      case DECLARED -> followDeclared(track, step);
       case LOCATED -> {
         Track child = childByPosition(track, step);
-        return child != null ? child : relocate(track, step.child());
+        yield child != null ? child : Track.lost(track);
       }
-    }
-    throw new AssertionError(
-        track.state()); // diff-coverage: ignore -- the switch covers every state
+    };
   }
 
   /**
    * Returns the child {@code step} reaches from the written node of {@code track}, where that node
-   * has the shape of the node the comparison stepped from, or {@code null} where it has another.
+   * is of the kind the step descends from: a class type of the class the comparison stepped from
+   * for a type argument or an enclosing type, an array for an array element, and a wildcard for a
+   * bound. Returns {@code null} where it is of another kind.
    */
   private static @Nullable Track childByPosition(Track track, Step step) {
     Type node = track.node();
-    switch (step.kind()) {
-      case TYPE_ARGUMENT -> {
-        if (node instanceof Type.ClassType classType
-            && classType.tsym.equals(step.parent().tsym)
-            && step.index() < classType.getTypeArguments().size()) {
-          return Track.located(
-              classType.getTypeArguments().get(step.index()),
-              track.path().then(typeArgumentStep(classType, step.index())));
-        }
-        return null;
-      }
-      case ENCLOSING_TYPE -> {
-        if (node instanceof Type.ClassType classType && classType.tsym.equals(step.parent().tsym)) {
-          return Track.located(
-              classType.getEnclosingType(), track.path().then(TypePath.Step.enclosingType()));
-        }
-        return null;
-      }
-      case ARRAY_ELEMENT -> {
-        if (node instanceof Type.ArrayType arrayType) {
-          return Track.located(arrayType.elemtype, track.path().then(TypePath.Step.arrayElement()));
-        }
-        return null; // diff-coverage: ignore -- only an array has an element to step into
-      }
+    return switch (step.kind()) {
+      case TYPE_ARGUMENT ->
+          node instanceof Type.ClassType classType
+                  && classType.tsym.equals(step.parent().tsym)
+                  && step.index() < classType.getTypeArguments().size()
+              ? Track.located(
+                  classType.getTypeArguments().get(step.index()),
+                  track.path().then(typeArgumentStep(classType, step.index())))
+              : null;
+      case ENCLOSING_TYPE ->
+          node instanceof Type.ClassType classType && classType.tsym.equals(step.parent().tsym)
+              ? Track.located(
+                  classType.getEnclosingType(), track.path().then(TypePath.Step.enclosingType()))
+              : null;
+      case ARRAY_ELEMENT ->
+          node instanceof Type.ArrayType arrayType
+              ? Track.located(arrayType.elemtype, track.path().then(TypePath.Step.arrayElement()))
+              : null;
       case WILDCARD_BOUND -> {
         Type.WildcardType wildcard = GenericsUtils.asWildcard(node);
         if (wildcard == null) {
-          return null; // diff-coverage: ignore -- only a wildcard has a bound to step into
+          yield null;
         }
         // the upper bound of `?` and `? super X` is not printed, so the caret stays on the wildcard
-        return wildcard.kind == BoundKind.EXTENDS
+        yield wildcard.kind == BoundKind.EXTENDS
             ? Track.located(wildcard.type, track.path().then(TypePath.Step.wildcardBound()))
-            : new Track(Track.State.HIDDEN, node, track.path());
+            : new Track(Track.State.HIDDEN, node, track.path(), null);
       }
       case WILDCARD_LOWER_BOUND -> {
         Type.WildcardType wildcard = GenericsUtils.asWildcard(node);
-        return wildcard != null && wildcard.kind == BoundKind.SUPER
+        yield wildcard != null && wildcard.kind == BoundKind.SUPER
             ? Track.located(wildcard.type, track.path().then(TypePath.Step.wildcardLowerBound()))
-            : null; // diff-coverage: ignore -- a step into a lower bound is taken only from a ?
-        // super wildcard
+            : null;
       }
-    }
-    throw new AssertionError(
-        step.kind()); // diff-coverage: ignore -- the switch covers every step kind
-  }
-
-  /**
-   * Finds {@code compared} inside the written node of {@code track}, and returns the track located
-   * there, or the track lost at that node where {@code compared} occurs there nowhere or at more
-   * than one position.
-   */
-  private static Track relocate(Track track, Type compared) {
-    TypePath relative = pathOfInstance(track.node(), compared);
-    return relative == null
-        ? new Track(Track.State.LOST, track.node(), track.path())
-        : Track.located(compared, track.path().append(relative));
-  }
-
-  /**
-   * A position in a written type where a compared node is drawn.
-   *
-   * @param path where the caret goes
-   * @param node the printed node at {@code path}
-   * @param hidden whether the compared node lies below a bound the node at {@code path} hides
-   */
-  private record Located(TypePath path, Type node, boolean hidden) {}
-
-  /**
-   * Returns where the node the check rejected is drawn in the written type {@code track} follows,
-   * or {@code null} where that type does not hold it.
-   */
-  private static @Nullable Located locate(Track track) {
-    return switch (track.state()) {
-      case LOCATED -> new Located(track.path(), track.node(), false);
-      case HIDDEN -> new Located(track.path(), track.node(), true);
-      // follow already looked for the compared node as an instance of the written type, and a
-      // track it left lost holds no such instance
-      case LOST -> null;
     };
+  }
+
+  /**
+   * Follows {@code step} in the supertype the written class of {@code track} declares. Where the
+   * step reaches one of the class's own type variables, written without an annotation, the view
+   * holds the written type argument for it, and the track is located there.
+   */
+  private static Track followDeclared(Track track, Step step) {
+    Type declared = castToNonNull(track.declared());
+    Type child =
+        switch (step.kind()) {
+          case TYPE_ARGUMENT ->
+              declared instanceof Type.ClassType classType
+                      && classType.tsym.equals(step.parent().tsym)
+                      && step.index() < classType.getTypeArguments().size()
+                  ? classType.getTypeArguments().get(step.index())
+                  : null;
+          case ENCLOSING_TYPE ->
+              declared instanceof Type.ClassType classType
+                      && classType.tsym.equals(step.parent().tsym)
+                  ? classType.getEnclosingType()
+                  : null;
+          case ARRAY_ELEMENT ->
+              declared instanceof Type.ArrayType arrayType ? arrayType.elemtype : null;
+          case WILDCARD_BOUND, WILDCARD_LOWER_BOUND -> {
+            Type.WildcardType wildcard = GenericsUtils.asWildcard(declared);
+            BoundKind kind =
+                step.kind() == TypePath.Step.Kind.WILDCARD_BOUND
+                    ? BoundKind.EXTENDS
+                    : BoundKind.SUPER;
+            yield wildcard != null && wildcard.kind == kind ? wildcard.type : null;
+          }
+        };
+    if (child == null) {
+      return Track.lost(track);
+    }
+    Track written =
+        child instanceof Type.TypeVar typeVariable
+                && !(child instanceof Type.CapturedType)
+                && child.getAnnotationMirrors().isEmpty()
+            ? writtenArgumentFor(typeVariable, (Type.ClassType) track.node(), track.path())
+            : null;
+    return written != null
+        ? written
+        : new Track(Track.State.DECLARED, track.node(), track.path(), child);
+  }
+
+  /**
+   * Returns the track located at the type argument {@code written} gives {@code typeVariable},
+   * where {@code typeVariable} is a type parameter of the class of {@code written} or of a class
+   * enclosing it, or {@code null} where it is neither.
+   */
+  private static @Nullable Track writtenArgumentFor(
+      Type.TypeVar typeVariable, Type.ClassType written, TypePath path) {
+    Type declaredForm = written.tsym.type;
+    Type actual = written;
+    TypePath actualPath = path;
+    while (declaredForm instanceof Type.ClassType declaredClass
+        && actual instanceof Type.ClassType actualClass) {
+      List<Type> formals = declaredClass.getTypeArguments();
+      List<Type> arguments = actualClass.getTypeArguments();
+      for (int i = 0; i < formals.size() && i < arguments.size(); i++) {
+        if (formals.get(i).tsym.equals(typeVariable.tsym)) {
+          return Track.located(arguments.get(i), actualPath.then(typeArgumentStep(actualClass, i)));
+        }
+      }
+      declaredForm = declaredClass.getEnclosingType();
+      actual = actualClass.getEnclosingType();
+      actualPath = actualPath.then(TypePath.Step.enclosingType());
+    }
+    return null;
   }
 
   /**
@@ -495,64 +574,5 @@ final class NullabilityMismatches {
             : null;
     return TypePath.Step.typeArgument(
         index, formal, type.tsym instanceof Symbol.ClassSymbol owner ? owner : null);
-  }
-
-  /**
-   * Returns where {@code node} occurs inside {@code type}, or {@code null} where it occurs nowhere
-   * or at more than one position.
-   *
-   * <p>Identity, not equality: the caller has a node the comparison reached and wants the place the
-   * printer will print it, and javac hands back one instance for a plain reference such as {@code
-   * String}. Where an instance sits at two positions nothing says which one was compared, and a
-   * caret under a guess is worse than none, so the search reports neither.
-   */
-  static @Nullable TypePath pathOfInstance(Type type, Type node) {
-    List<TypePath> found = new ArrayList<>();
-    findInstance(type, node, TypePath.root(), found);
-    return found.size() == 1 ? found.get(0) : null;
-  }
-
-  /**
-   * Appends to {@code found} every position of {@code type} that holds {@code node} itself, walking
-   * the type the way {@link GenericTypePrettyPrintingVisitor} prints it so that a position found
-   * here is one that printer can mark.
-   */
-  @SuppressWarnings({"ReferenceEquality", "TypeEquals"})
-  private static void findInstance(Type type, Type node, TypePath path, List<TypePath> found) {
-    if (type == node) {
-      found.add(path);
-      return;
-    }
-    if (type instanceof Type.CapturedType capturedType) {
-      // the printer treats a capture and the wildcard it captured as one node, so the capture is
-      // not a step of its own
-      findInstance(capturedType.wildcard, node, path, found);
-      return;
-    }
-    if (type instanceof Type.WildcardType wildcardType) {
-      if (wildcardType.kind != BoundKind.UNBOUND) {
-        findInstance(
-            wildcardType.type,
-            node,
-            path.then(
-                wildcardType.kind == BoundKind.EXTENDS
-                    ? TypePath.Step.wildcardBound()
-                    : TypePath.Step.wildcardLowerBound()),
-            found);
-      }
-      return;
-    }
-    if (type instanceof Type.ArrayType arrayType) {
-      findInstance(arrayType.elemtype, node, path.then(TypePath.Step.arrayElement()), found);
-      return;
-    }
-    if (type instanceof Type.ClassType classType) {
-      List<Type> typeArguments = classType.getTypeArguments();
-      for (int i = 0; i < typeArguments.size(); i++) {
-        findInstance(typeArguments.get(i), node, path.then(typeArgumentStep(classType, i)), found);
-      }
-      findInstance(
-          classType.getEnclosingType(), node, path.then(TypePath.Step.enclosingType()), found);
-    }
   }
 }
