@@ -22,7 +22,7 @@ public class NoteTests extends MismatchMessageTestBase {
                          ^
             target: Collection<? extends Object>
                                          ^^^^^^
-            note: the unbounded wildcard ? in List<?> has no upper bound of its own; its upper bound is the bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
+            note: the unbounded wildcard ? in List<?> has the upper bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
             possible fix: declare list as List<? extends Object>
         """,
         """
@@ -53,7 +53,7 @@ public class NoteTests extends MismatchMessageTestBase {
                                    ^
             target: Triple<String, ? extends Object, ?>
                                              ^^^^^^
-            note: the unbounded wildcard ? in Triple<String, ?, ...> has no upper bound of its own; its upper bound is the bound of type parameter B of Triple, which is @Nullable Object (JLS 5.1.10)
+            note: the unbounded wildcard ? in Triple<String, ?, ...> has the upper bound of type parameter B of Triple, which is @Nullable Object (JLS 5.1.10)
             possible fix: declare t as Triple<String, ? extends Object, List<String>>
         """,
         """
@@ -75,7 +75,7 @@ public class NoteTests extends MismatchMessageTestBase {
                                 ^
             target: Foo<String, ? extends List<String>>
                                           ^^^^^^^^^^^^
-            note: the unbounded wildcard ? in Foo<String, ?> has no upper bound of its own; its upper bound is the bound of type parameter B of Foo, which is @Nullable List<String> (JLS 5.1.10)
+            note: the unbounded wildcard ? in Foo<String, ?> has the upper bound of type parameter B of Foo, which is @Nullable List<String> (JLS 5.1.10)
             possible fix: declare f as Foo<String, ? extends List<String>>
         """,
         """
@@ -159,7 +159,7 @@ public class NoteTests extends MismatchMessageTestBase {
                         ^
             target: Foo<? extends List<String>>
                                        ^^^^^^
-            note: the unbounded wildcard ? in Foo<?> has no upper bound of its own; its upper bound is the bound of type parameter T of Foo, which is List<@Nullable String> (JLS 5.1.10)
+            note: the unbounded wildcard ? in Foo<?> has the upper bound of type parameter T of Foo, which is List<@Nullable String> (JLS 5.1.10)
         """,
         """
         static class Foo<T extends List<@Nullable String>> {}
@@ -180,7 +180,7 @@ public class NoteTests extends MismatchMessageTestBase {
                              ^
             target: List<? extends Foo<? extends List<String>>>
                                                       ^^^^^^
-            note: the unbounded wildcard ? in Foo<?> has no upper bound of its own; its upper bound is the bound of type parameter T of Foo, which is List<@Nullable String> (JLS 5.1.10)
+            note: the unbounded wildcard ? in Foo<?> has the upper bound of type parameter T of Foo, which is List<@Nullable String> (JLS 5.1.10)
         """,
         """
         static class Foo<T extends List<@Nullable String>> {}
@@ -201,7 +201,7 @@ public class NoteTests extends MismatchMessageTestBase {
                                         ^
             target: List<? extends List<? extends Object>>
                                                   ^^^^^^
-            note: the unbounded wildcard ? in List<?> has no upper bound of its own; its upper bound is the bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
+            note: the unbounded wildcard ? in List<?> has the upper bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
             possible fix: declare l as List<? extends List<? extends Object>>
         """,
         """
@@ -222,7 +222,7 @@ public class NoteTests extends MismatchMessageTestBase {
                                         ^
             target: List<? extends List<? extends Object> []>
                                                   ^^^^^^
-            note: the unbounded wildcard ? in List<?> has no upper bound of its own; its upper bound is the bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
+            note: the unbounded wildcard ? in List<?> has the upper bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
             possible fix: declare l as List<? extends List<? extends Object> []>
         """,
         """

@@ -42,7 +42,7 @@ import org.jspecify.annotations.Nullable;
  *                 ^
  *     target: Map&lt;? extends Object, String&gt;
  *                           ^^^^^^
- *     note: the unbounded wildcard ? in Map&lt;?, String&gt; has no upper bound of its own; its upper bound is the bound of type parameter K of Map, which is @Nullable Object (JLS 5.1.10)
+ *     note: the unbounded wildcard ? in Map&lt;?, String&gt; has the upper bound of type parameter K of Map, which is @Nullable Object (JLS 5.1.10)
  *     possible fix: declare m as Map&lt;? extends Object, String&gt;
  * </pre>
  *
@@ -621,11 +621,15 @@ final class NullabilityMismatchMessage {
             ? reachingStep.formal()
             : null;
     Symbol.ClassSymbol owner = typeVariableOwner(formalTypeVariable);
+    // ? has an upper bound, Object as the JLS writes it (4.5.1), and ? super X has none of its
+    // own; capture conversion gives both the bound of the type parameter (5.1.10)
+    boolean unbounded = wildcard.kind == BoundKind.UNBOUND;
     String source =
-        wildcard.kind == BoundKind.UNBOUND
+        unbounded
             ? "the unbounded wildcard ?"
             : "the wildcard ? super " + GenericsChecks.prettyTypeForError(wildcard.type, state);
-    String hasBound = " has no upper bound of its own; its upper bound is";
+    String hasBound =
+        unbounded ? " has the upper bound" : " has no upper bound of its own; its upper bound is";
     if (formalTypeVariable == null || owner == null || caret == null || reachingStep == null) {
       // no type parameter this message prints stands behind the bound: the wildcard sits at no
       // position of a printed type, as below the root of a supertype view (#2197), or the variable
@@ -653,10 +657,11 @@ final class NullabilityMismatchMessage {
         GenericsUtils.effectiveUpperBoundsForTypeArguments(holderClass, state, config, handler)
             .get(reachingStep.index());
     return String.format(
-        "%s in %s%s the bound of type parameter %s of %s, which is %s (JLS 5.1.10)",
+        "%s in %s%s %s type parameter %s of %s, which is %s (JLS 5.1.10)",
         source,
         withOtherTypeArgumentsElided(holderClass, reachingStep.index()),
         hasBound,
+        unbounded ? "of" : "the bound of",
         formalTypeVariable.tsym.getSimpleName(),
         owner.getSimpleName(),
         GenericsChecks.prettyTypeForError(upperBound, state));

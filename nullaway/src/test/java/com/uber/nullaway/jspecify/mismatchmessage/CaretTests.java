@@ -218,12 +218,12 @@ public class CaretTests extends MismatchMessageTestBase {
             1. path: type argument for T of Foo -> upper bound of wildcard -> type argument for K of Map
                source: @Nullable String
                target: String
-               note: the unbounded wildcard ? in Foo<?> has no upper bound of its own; its upper bound is the bound of type parameter T of Foo, which is Map<@Nullable String, @Nullable String> (JLS 5.1.10)
+               note: the unbounded wildcard ? in Foo<?> has the upper bound of type parameter T of Foo, which is Map<@Nullable String, @Nullable String> (JLS 5.1.10)
          \s
             2. path: type argument for T of Foo -> upper bound of wildcard -> type argument for V of Map
                source: @Nullable String
                target: String
-               note: the unbounded wildcard ? in Foo<?> has no upper bound of its own; its upper bound is the bound of type parameter T of Foo, which is Map<@Nullable String, @Nullable String> (JLS 5.1.10)
+               note: the unbounded wildcard ? in Foo<?> has the upper bound of type parameter T of Foo, which is Map<@Nullable String, @Nullable String> (JLS 5.1.10)
         """,
         """
         static class Foo<T extends Map<@Nullable String, @Nullable String>> {}
@@ -250,12 +250,12 @@ public class CaretTests extends MismatchMessageTestBase {
             1. path: type argument for E of List -> upper bound of wildcard -> type argument for T of Foo -> upper bound of wildcard -> type argument for K of Map
                source: @Nullable String
                target: String
-               note: the unbounded wildcard ? in Foo<?> has no upper bound of its own; its upper bound is the bound of type parameter T of Foo, which is Map<@Nullable String, @Nullable String> (JLS 5.1.10)
+               note: the unbounded wildcard ? in Foo<?> has the upper bound of type parameter T of Foo, which is Map<@Nullable String, @Nullable String> (JLS 5.1.10)
          \s
             2. path: type argument for E of List -> upper bound of wildcard -> type argument for T of Foo -> upper bound of wildcard -> type argument for V of Map
                source: @Nullable String
                target: String
-               note: the unbounded wildcard ? in Foo<?> has no upper bound of its own; its upper bound is the bound of type parameter T of Foo, which is Map<@Nullable String, @Nullable String> (JLS 5.1.10)
+               note: the unbounded wildcard ? in Foo<?> has the upper bound of type parameter T of Foo, which is Map<@Nullable String, @Nullable String> (JLS 5.1.10)
         """,
         """
         static class Foo<T extends Map<@Nullable String, @Nullable String>> {}

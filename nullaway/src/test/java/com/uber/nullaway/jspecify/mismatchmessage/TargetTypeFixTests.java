@@ -94,7 +94,7 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
                              ^
                 target: Collection<? extends Object>
                                              ^^^^^^
-                note: the unbounded wildcard ? in List<?> has no upper bound of its own; its upper bound is the bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
+                note: the unbounded wildcard ? in List<?> has the upper bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
                 possible fix: declare list as List<? extends Object>
                 possible fix: declare c as Collection<? extends @Nullable Object>
               Did you mean 'Collection<? extends @Nullable Object> c = list;'?
