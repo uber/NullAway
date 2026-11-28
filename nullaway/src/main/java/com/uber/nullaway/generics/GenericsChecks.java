@@ -2000,8 +2000,9 @@ public final class GenericsChecks {
    * @param solver the constraint solver
    * @param lhsType the type to which the method reference is being assigned
    * @param memberReferenceTree the method reference argument
-   * @param allCalls output parameter for sites sharing this inference problem's result, or {@code
-   *     null} for standalone method reference inference
+   * @param allCalls the sites that share this inference result, or {@code null} for standalone
+   *     method reference inference. A reference is added if it omits generic method type arguments
+   *     or its ground target type contains one of this problem's inference variables.
    */
   private void handleMethodRefInGenericMethodInference(
       VisitorState state,
