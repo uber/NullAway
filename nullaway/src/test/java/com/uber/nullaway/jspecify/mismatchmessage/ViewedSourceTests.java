@@ -141,6 +141,43 @@ public class ViewedSourceTests extends MismatchMessageTestBase {
   }
 
   @Test
+  public void anArrayTheSubclassDeclarationWritesIsFollowedIntoItsElement() {
+    assertMessages(
+        Map.of(
+            "WRITTEN_ELEMENT",
+            """
+            incompatible nullability in Box type argument T -> array element: source has @Nullable String where target requires String
+                source:           Strings
+                source viewed as: Box<@Nullable String []>
+                                      ^^^^^^^^^^^^^^^^
+                target:           Box<String []>
+                                      ^^^^^^
+            """,
+            "PASSED_ELEMENT",
+            """
+            incompatible nullability in Box type argument T -> array element: source has @Nullable String where target requires String
+                source: Elements<@Nullable String>
+                                 ^^^^^^^^^^^^^^^^
+                target: Box<String []>
+                            ^^^^^^
+            """),
+        """
+        interface Box<T extends @Nullable Object> {}
+        static final class Strings implements Box<@Nullable String[]> {}
+        static final class Elements<E extends @Nullable Object> implements Box<E[]> {}
+        static void take(Box<String[]> b) {}
+        void written(Strings s) {
+          // BUG: Diagnostic matches: WRITTEN_ELEMENT
+          take(s);
+        }
+        void passed(Elements<@Nullable String> e) {
+          // BUG: Diagnostic matches: PASSED_ELEMENT
+          take(e);
+        }
+        """);
+  }
+
+  @Test
   public void eachComponentOfAnIntersectionTargetIsComparedUnderItsOwnView() {
     assertMessage(
         """

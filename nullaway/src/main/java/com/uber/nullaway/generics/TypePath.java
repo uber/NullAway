@@ -71,8 +71,7 @@ final class TypePath {
       return switch (kind) {
         case TYPE_ARGUMENT -> {
           if (formal == null || owner == null) {
-            yield "type argument "
-                + (index + 1); // diff-coverage: ignore -- the recorder names both
+            yield "type argument " + (index + 1); // diff-coverage: ignore -- the recorder sets both
           }
           yield owner.getSimpleName() + " type argument " + formal.tsym.getSimpleName();
         }

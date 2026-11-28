@@ -7,6 +7,7 @@ import com.uber.nullaway.NullAway;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.stream.Stream;
 import org.junit.Test;
 
 /**
@@ -20,9 +21,10 @@ public class MismatchMessageWorkTests {
   public void oneWalkOfTheCompilationUnitServesEveryLocalFix() {
     List<String> walks =
         walksWhileCompiling(
-            """
+"""
             import java.util.Collection;
             import java.util.List;
+import java.util.stream.Stream;
             import org.jspecify.annotations.NullMarked;
             @NullMarked
             class Test {
@@ -53,45 +55,52 @@ public class MismatchMessageWorkTests {
   }
 
   @Test
-  public void aSuppressedMismatchCostsNoWalk() {
+  public void aMismatchInAnExcludedNestedClassCostsNoWalk() {
     List<String> walks =
         walksWhileCompiling(
-            """
+"""
             import java.util.Collection;
             import java.util.List;
+import java.util.stream.Stream;
             import org.jspecify.annotations.NullMarked;
             @NullMarked
             class Test {
+              @interface Excluded {}
               static void take(Collection<? extends Object> c) {}
               static List<?> make() {
                 throw new RuntimeException();
               }
-              @SuppressWarnings("NullAway")
-              void assignment() {
-                List<?> l = make();
-                Collection<? extends Object> c = l;
-              }
-              @SuppressWarnings("NullAway")
-              void argument() {
-                List<?> l = make();
-                take(l);
-              }
-              @SuppressWarnings("NullAway")
-              Collection<? extends Object> returned() {
-                List<?> l = make();
-                return l;
+              @Excluded
+              static class Inner {
+                void assignment() {
+                  List<?> l = make();
+                  Collection<? extends Object> c = l;
+                }
+                void argument() {
+                  List<?> l = make();
+                  take(l);
+                }
+                Collection<? extends Object> returned() {
+                  List<?> l = make();
+                  return l;
+                }
               }
             }
-            """);
-    assertWithMessage("compilation units walked for local declarations").that(walks).isEmpty();
+            """,
+            "-XepOpt:NullAway:ExcludedClassAnnotations=Test.Excluded");
+    assertWithMessage(
+            "NullAway checks an excluded nested class and drops its errors as suppressed, so no"
+                + " message is built for them and no compilation unit is walked")
+        .that(walks)
+        .isEmpty();
   }
 
   /**
-   * Compiles {@code source} as {@code Test.java} in JSpecify mode, expecting the diagnostics its
-   * {@code // BUG: Diagnostic contains:} comments mark and no others, and returns the file name of
-   * each compilation unit indexed for local declarations, once per walk.
+   * Compiles {@code source} as {@code Test.java} in JSpecify mode with {@code extraArgs}, expecting
+   * the diagnostics its {@code // BUG: Diagnostic contains:} comments mark and no others, and
+   * returns the file name of each compilation unit indexed for local declarations, once per walk.
    */
-  private List<String> walksWhileCompiling(String source) {
+  private List<String> walksWhileCompiling(String source, String... extraArgs) {
     List<String> walks = Collections.synchronizedList(new ArrayList<>());
     LocalVariableDeclarations.indexListener =
         unit -> {
@@ -102,7 +111,9 @@ public class MismatchMessageWorkTests {
       CompilationTestHelper.newInstance(NullAway.class, getClass())
           .setArgs(
               JSpecifyJavacConfig.withJSpecifyModeArgs(
-                  List.of("-XepOpt:NullAway:OnlyNullMarked=true")))
+                  Stream.concat(
+                          Stream.of("-XepOpt:NullAway:OnlyNullMarked=true"), Stream.of(extraArgs))
+                      .toList()))
           .addSourceLines("Test.java", source)
           .doTest();
     } finally {

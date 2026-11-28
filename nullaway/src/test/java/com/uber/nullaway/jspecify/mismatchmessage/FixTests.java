@@ -250,6 +250,12 @@ public class FixTests {
                   takeMap(m);
                 }
               }
+              void modifierAfterAnotherAnnotation() {
+                @SuppressWarnings("unchecked") @Nullable List<?> l = list();
+                if (l != null) {
+                  take(l);
+                }
+              }
             }
             """)
         .addOutputLines(
@@ -286,6 +292,12 @@ public class FixTests {
                 @Nullable Map<? extends Object, @Nullable String> m = map();
                 if (m != null) {
                   takeMap(m);
+                }
+              }
+              void modifierAfterAnotherAnnotation() {
+                @SuppressWarnings("unchecked") @Nullable List<? extends Object> l = list();
+                if (l != null) {
+                  take(l);
                 }
               }
             }

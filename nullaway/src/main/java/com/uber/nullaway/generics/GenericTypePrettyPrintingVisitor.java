@@ -277,7 +277,7 @@ final class GenericTypePrettyPrintingVisitor
   public String visitErrorType(Type.ErrorType t, @Nullable Void unused) {
     // this arises for our synthetic @Nullable and @NonNull annotations; we just return the simple
     // name
-    return mark(t.tsym.getSimpleName().toString());
+    return mark(t.tsym.getSimpleName().toString()); // diff-coverage: ignore -- javac stops first
   }
 
   @Override

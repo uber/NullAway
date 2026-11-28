@@ -710,12 +710,11 @@ final class NullabilityMismatchMessage {
     if (!checks.isNullableAnnotated(source) || checks.isNullableAnnotated(target)) {
       return null;
     }
-    for (Attribute.TypeCompound annotation : source.getAnnotationMirrors()) {
-      if (Nullness.isNullableAnnotation(annotation.type.toString(), config)) {
-        return TypeSubstitutionUtils.typeWithAnnot(target, annotation.type);
-      }
-    }
-    return null; // diff-coverage: ignore -- source carries a nullable annotation
+    return source.getAnnotationMirrors().stream()
+        .filter(annotation -> Nullness.isNullableAnnotation(annotation.type.toString(), config))
+        .findFirst()
+        .map(annotation -> TypeSubstitutionUtils.typeWithAnnot(target, annotation.type))
+        .orElse(null);
   }
 
   /**
@@ -739,7 +738,7 @@ final class NullabilityMismatchMessage {
               type instanceof Type.ClassType classType
                       && step.index() < classType.getTypeArguments().size()
                   ? classType.getTypeArguments().get(step.index())
-                  : null;
+                  : null; // diff-coverage: ignore -- see the method comment
           case ENCLOSING_TYPE ->
               type instanceof Type.ClassType classType ? classType.getEnclosingType() : null;
           case WILDCARD_BOUND, WILDCARD_LOWER_BOUND ->
@@ -749,7 +748,7 @@ final class NullabilityMismatchMessage {
                               ? BoundKind.EXTENDS
                               : BoundKind.SUPER)
                   ? wildcard.type
-                  : null;
+                  : null; // diff-coverage: ignore -- see the method comment
           case ARRAY_ELEMENT ->
               type instanceof Type.ArrayType arrayType ? arrayType.elemtype : null;
         };

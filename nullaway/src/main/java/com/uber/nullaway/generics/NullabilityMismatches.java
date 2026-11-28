@@ -253,7 +253,7 @@ final class NullabilityMismatches {
     }
     Type declared = TypeSubstitutionUtils.asSuper(types, written.tsym.type, viewClass, config);
     return declared == null
-        ? Track.lost(track)
+        ? Track.lost(track) // diff-coverage: ignore -- a view is a supertype
         : new Track(Track.State.DECLARED, written, track.path(), declared);
   }
 
@@ -471,11 +471,11 @@ final class NullabilityMismatches {
       case ARRAY_ELEMENT ->
           node instanceof Type.ArrayType arrayType
               ? Track.located(arrayType.elemtype, track.path().then(TypePath.Step.arrayElement()))
-              : null;
+              : null; // diff-coverage: ignore -- the track stands at the node the check steps from
       case WILDCARD_BOUND -> {
         Type.WildcardType wildcard = GenericsUtils.asWildcard(node);
         if (wildcard == null) {
-          yield null;
+          yield null; // diff-coverage: ignore -- the track stands at the node the check steps from
         }
         // the upper bound of `?` and `? super X` is not printed, so the caret stays on the wildcard
         yield wildcard.kind == BoundKind.EXTENDS
@@ -486,7 +486,7 @@ final class NullabilityMismatches {
         Type.WildcardType wildcard = GenericsUtils.asWildcard(node);
         yield wildcard != null && wildcard.kind == BoundKind.SUPER
             ? Track.located(wildcard.type, track.path().then(TypePath.Step.wildcardLowerBound()))
-            : null;
+            : null; // diff-coverage: ignore -- the track stands at the node the check steps from
       }
     };
   }
@@ -505,12 +505,12 @@ final class NullabilityMismatches {
                       && classType.tsym.equals(step.parent().tsym)
                       && step.index() < classType.getTypeArguments().size()
                   ? classType.getTypeArguments().get(step.index())
-                  : null;
+                  : null; // diff-coverage: ignore -- the view has this shape
           case ENCLOSING_TYPE ->
               declared instanceof Type.ClassType classType
                       && classType.tsym.equals(step.parent().tsym)
                   ? classType.getEnclosingType()
-                  : null;
+                  : null; // diff-coverage: ignore -- the view has this shape
           case ARRAY_ELEMENT ->
               declared instanceof Type.ArrayType arrayType ? arrayType.elemtype : null;
           case WILDCARD_BOUND, WILDCARD_LOWER_BOUND -> {
@@ -559,7 +559,7 @@ final class NullabilityMismatches {
       actual = actualClass.getEnclosingType();
       actualPath = actualPath.then(TypePath.Step.enclosingType());
     }
-    return null;
+    return null; // diff-coverage: ignore -- a supertype names only the type variables in scope
   }
 
   /**
