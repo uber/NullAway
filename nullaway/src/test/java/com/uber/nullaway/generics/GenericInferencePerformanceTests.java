@@ -32,20 +32,28 @@ public class GenericInferencePerformanceTests {
     for (int level = 0; level < 6; level++) {
       expression = "join(" + expression + ", " + expression + ")";
     }
-    checkNestedCallInferenceWork(expression);
+    // Allow joint inference of each call's own subtree while rejecting repeated inference of the
+    // entire balanced expression for each call.
+    checkNestedCallInferenceWork(expression, 24);
   }
 
   @Test
   public void nestedDataflowQueriesAfterContradictionsAvoidRepeatedConstraintGeneration() {
-    checkNestedCallInferenceWork("join(null, ".repeat(63) + "\"leaf\"" + ")".repeat(63));
+    // Each call needs one lookup. Generating constraints again for every later call took 2,016
+    // lookups for a chain of 63 calls.
+    checkNestedCallInferenceWork("join(null, ".repeat(63) + "\"leaf\"" + ")".repeat(63), 2);
   }
 
-  /** Checks the inference work for an expression containing 63 calls to {@code join}. */
-  private void checkNestedCallInferenceWork(String expression) {
+  /**
+   * Checks the bound on executable-type lookups for an expression with 63 calls to {@code join}.
+   */
+  private void checkNestedCallInferenceWork(String expression, int maxLookupsPerCall) {
     CompilationTestHelper.newInstance(InferenceWorkChecker.class, getClass())
         .setArgs(
             JSpecifyJavacConfig.withJSpecifyModeArgs(
-                List.of("-XepOpt:NullAway:OnlyNullMarked=true")))
+                List.of(
+                    "-XepOpt:NullAway:OnlyNullMarked=true",
+                    "-XepOpt:InferenceWorkChecker:MaxLookupsPerCall=" + maxLookupsPerCall)))
         .addSourceLines(
             "Test.java",
             """
@@ -94,9 +102,13 @@ public class GenericInferencePerformanceTests {
       DataflowQueryScanner scanner = new DataflowQueryScanner(checks, state);
       scanner.scan(state.getPath(), null);
       assertThat(scanner.calls).isEqualTo(63);
-      // Allow joint inference of each call's own subtree in the balanced expression. In the
-      // failing chain, each contradiction leaves the remaining calls to their own inference.
-      assertThat(executableTypes.get()).isAtMost(24 * scanner.calls);
+      int maxLookupsPerCall =
+          state
+              .errorProneOptions()
+              .getFlags()
+              .getInteger("InferenceWorkChecker:MaxLookupsPerCall")
+              .orElseThrow();
+      assertThat(executableTypes.get()).isAtMost(maxLookupsPerCall * scanner.calls);
       assertThat(executableTypes.get()).isAtLeast(scanner.calls);
       return NO_MATCH;
     }
