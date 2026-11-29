@@ -223,7 +223,7 @@ public class NoteTests extends MismatchMessageTestBase {
             target: List<? extends List<? extends Object> []>
                                                   ^^^^^^
             note: the unbounded wildcard ? in List<?> has the upper bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
-            possible fix: declare l as List<? extends List<? extends Object> []>
+            possible fix: declare l as List<? extends List<? extends Object>[]>
         """,
         """
         static void take(List<? extends List<? extends Object>[]> l) {}

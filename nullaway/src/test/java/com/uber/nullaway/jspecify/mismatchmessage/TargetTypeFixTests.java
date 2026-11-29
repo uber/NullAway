@@ -1,5 +1,8 @@
 package com.uber.nullaway.jspecify.mismatchmessage;
 
+import com.google.errorprone.CompilationTestHelper;
+import com.uber.nullaway.generics.JSpecifyJavacConfig;
+import java.util.List;
 import java.util.Map;
 import org.junit.Test;
 
@@ -106,8 +109,8 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
                              ^^^^^^^^^^^^^^^^
                 target: List<String> []
                              ^^^^^^
-                possible fix: declare d as List<@Nullable String> []
-              Did you mean 'List<@Nullable String> [] d = src;'?
+                possible fix: declare d as List<@Nullable String>[]
+              Did you mean 'List<@Nullable String>[] d = src;'?
             """,
             "ENCLOSING_TYPE",
             """
@@ -159,12 +162,18 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
         """);
   }
 
-  // The printer drops @Tainted from the printed types, so TAINTED and TAINTED_BOUND differ from
-  // PLAIN and a message with a fix only by the missing fix line.
+  // The printer drops @Tainted and the custom nullable @CanBeNull from the printed types, so the
+  // keys
+  // whose types carry one get no fix line.
   @Test
   public void theFixIsWithheldWhereItsPrintedFormWouldDropAnAnnotation() {
-    assertMessages(
-        Map.of(
+    CompilationTestHelper helper =
+        makeTestHelperWithArgs(
+            JSpecifyJavacConfig.withJSpecifyModeArgs(
+                List.of(
+                    "-XepOpt:NullAway:OnlyNullMarked=true",
+                    "-XepOpt:NullAway:CustomNullableAnnotations=Test.CanBeNull")));
+    Map.of(
             "PLAIN",
             """
             incompatible nullability in type argument for V of Map: source has @Nullable String where target requires String
@@ -200,10 +209,44 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
                                ^^^^^^
                 possible fix: declare d as Map<T, @Nullable String>
               Did you mean 'Map<T, @Nullable String> d = m;'?
-            """),
-        """
+            """,
+            "TAINTED_TYPE_VARIABLE",
+            """
+            incompatible nullability in type argument for V of Map: source has @Nullable String where target requires String
+                source: Map<T, @Nullable String>
+                               ^^^^^^^^^^^^^^^^
+                target: Map<T, String>
+                               ^^^^^^
+            """,
+            "TAINTED_ENCLOSING_TYPE",
+            """
+            incompatible nullability in type argument for U of Inner: source has @Nullable String where target requires String
+                source: Outer<String>.Inner<@Nullable String>
+                                            ^^^^^^^^^^^^^^^^
+                target: Outer<String>.Inner<String>
+                                            ^^^^^^
+            """,
+            "CUSTOM_NULLABLE",
+            """
+            incompatible nullability in type argument for V of Map: source has String where target requires String
+                source: Map<String, String>
+                                    ^^^^^^
+                target: Map<String, String>
+                                    ^^^^^^
+            """)
+        .forEach((key, expected) -> helper.expectErrorMessage(key, messageIs(expected)));
+    helper
+        .addSourceLines(
+            "Test.java",
+            nullMarkedClass(
+                """
         @java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE_USE)
         @interface Tainted {}
+        @java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE_USE)
+        @interface CanBeNull {}
+        static class Outer<T extends @Nullable Object> {
+          class Inner<U extends @Nullable Object> {}
+        }
         void plain(Map<String, @Nullable String> m) {
           // BUG: Diagnostic matches: PLAIN
           Map<String, String> plain = m;
@@ -224,6 +267,22 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
           Map<T, String> d = m;
           d.hashCode();
         }
-        """);
+        static <T> void taintedTypeVariable(Map<@Tainted T, @Nullable String> m) {
+          // BUG: Diagnostic matches: TAINTED_TYPE_VARIABLE
+          Map<@Tainted T, String> d = m;
+          d.hashCode();
+        }
+        void taintedEnclosingType(Outer<@Tainted String>.Inner<@Nullable String> src) {
+          // BUG: Diagnostic matches: TAINTED_ENCLOSING_TYPE
+          Outer<@Tainted String>.Inner<String> d = src;
+          d.hashCode();
+        }
+        void customNullable(Map<String, @CanBeNull String> m) {
+          // BUG: Diagnostic matches: CUSTOM_NULLABLE
+          Map<String, String> d = m;
+          d.hashCode();
+        }
+        """))
+        .doTest();
   }
 }

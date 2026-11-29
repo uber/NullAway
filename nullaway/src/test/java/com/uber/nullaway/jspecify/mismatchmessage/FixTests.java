@@ -258,6 +258,8 @@ public class FixTests {
         .doTest();
   }
 
+  // javac attaches a type-use annotation among the modifiers to the leftmost type the type tree
+  // names, which for an inner class is its enclosing type, such as Test in @Nullable Test.Inner<?>.
   @Test
   public void theSourceFixKeepsEveryNullableAnnotationTheDeclarationWrites() throws IOException {
     makeHelper()
@@ -271,8 +273,17 @@ public class FixTests {
             import org.jspecify.annotations.Nullable;
             @NullMarked
             class Test {
+              class Inner<T extends @Nullable Object> {}
+              static class Outer<T extends @Nullable Object> {
+                class Inner<U extends @Nullable Object> {}
+              }
               static void take(Collection<? extends Object> c) {}
               static void takeMap(Map<? extends Object, @Nullable String> m) {}
+              static void takeInner(Test.Inner<? extends Object> i) {}
+              static void takeNullableInner(Test.@Nullable Inner<? extends Object> i) {}
+              static void takeInners(Test.Inner<? extends Object>[] i) {}
+              static void takeOuterInner(Outer<@Nullable String>.Inner<? extends Object> i) {}
+              static void takeArray(@Nullable List<? extends Object> @Nullable [] a) {}
               static @Nullable List<?> list() {
                 throw new RuntimeException();
               }
@@ -303,6 +314,26 @@ public class FixTests {
                   take(l);
                 }
               }
+              void modifierOnAnInnerClass(Inner<String> init) {
+                @Nullable Test.Inner<?> x = init;
+                takeInner(x);
+              }
+              void modifierAndInnerClassAnnotation(Inner<String> init) {
+                @Nullable Test.@Nullable Inner<?> x = init;
+                takeNullableInner(x);
+              }
+              void modifierOnAnArrayOfAnInnerClass(Inner<String>[] init) {
+                @Nullable Test.Inner<?>[] x = init;
+                takeInners(x);
+              }
+              void modifierAndEnclosingTypeArgument(Outer<@Nullable String>.Inner<String> init) {
+                @Nullable Outer<@Nullable String>.Inner<?> x = init;
+                takeOuterInner(x);
+              }
+              void modifierAndAnnotatedDimension(List<String> @Nullable [] init) {
+                @Nullable List<?> @Nullable [] x = init;
+                takeArray(x);
+              }
             }
             """)
         .addOutputLines(
@@ -315,8 +346,17 @@ public class FixTests {
             import org.jspecify.annotations.Nullable;
             @NullMarked
             class Test {
+              class Inner<T extends @Nullable Object> {}
+              static class Outer<T extends @Nullable Object> {
+                class Inner<U extends @Nullable Object> {}
+              }
               static void take(Collection<? extends Object> c) {}
               static void takeMap(Map<? extends Object, @Nullable String> m) {}
+              static void takeInner(Test.Inner<? extends Object> i) {}
+              static void takeNullableInner(Test.@Nullable Inner<? extends Object> i) {}
+              static void takeInners(Test.Inner<? extends Object>[] i) {}
+              static void takeOuterInner(Outer<@Nullable String>.Inner<? extends Object> i) {}
+              static void takeArray(@Nullable List<? extends Object> @Nullable [] a) {}
               static @Nullable List<?> list() {
                 throw new RuntimeException();
               }
@@ -346,6 +386,26 @@ public class FixTests {
                 if (l != null) {
                   take(l);
                 }
+              }
+              void modifierOnAnInnerClass(Inner<String> init) {
+                @Nullable Test.Inner<? extends Object> x = init;
+                takeInner(x);
+              }
+              void modifierAndInnerClassAnnotation(Inner<String> init) {
+                @Nullable Test.@Nullable Inner<? extends Object> x = init;
+                takeNullableInner(x);
+              }
+              void modifierOnAnArrayOfAnInnerClass(Inner<String>[] init) {
+                @Nullable Test.Inner<? extends Object>[] x = init;
+                takeInners(x);
+              }
+              void modifierAndEnclosingTypeArgument(Outer<@Nullable String>.Inner<String> init) {
+                @Nullable Outer<@Nullable String>.Inner<? extends Object> x = init;
+                takeOuterInner(x);
+              }
+              void modifierAndAnnotatedDimension(List<String> @Nullable [] init) {
+                @Nullable List<? extends Object> @Nullable [] x = init;
+                takeArray(x);
               }
             }
             """)
@@ -641,6 +701,78 @@ public class FixTests {
             }
             """)
         .expectUnchanged()
+        .doTest();
+  }
+
+  @Test
+  public void aLocalClassIsWrittenUnderItsSimpleName() throws IOException {
+    makeHelper()
+        .addInputLines(
+            "Test.java",
+            """
+            import org.jspecify.annotations.NullMarked;
+            import org.jspecify.annotations.Nullable;
+            @NullMarked
+            class Test {
+              Test() {
+                class Local<T extends @Nullable Object> {}
+                Local<? extends Object> t = new Local<String>();
+                Local<?> l = new Local<String>();
+                t = l;
+              }
+              {
+                class Local<T extends @Nullable Object> {}
+                Local<? extends Object> t = new Local<String>();
+                Local<?> l = new Local<String>();
+                t = l;
+              }
+              void instanceMethod() {
+                class Local<T extends @Nullable Object> {}
+                Local<? extends Object> t = new Local<String>();
+                Local<?> l = new Local<String>();
+                t = l;
+              }
+              static void staticMethod() {
+                class Local<T extends @Nullable Object> {}
+                Local<? extends Object> t = new Local<String>();
+                Local<?> l = new Local<String>();
+                t = l;
+              }
+            }
+            """)
+        .addOutputLines(
+            "Test.java",
+            """
+            import org.jspecify.annotations.NullMarked;
+            import org.jspecify.annotations.Nullable;
+            @NullMarked
+            class Test {
+              Test() {
+                class Local<T extends @Nullable Object> {}
+                Local<? extends Object> t = new Local<String>();
+                Local<? extends Object> l = new Local<String>();
+                t = l;
+              }
+              {
+                class Local<T extends @Nullable Object> {}
+                Local<? extends Object> t = new Local<String>();
+                Local<? extends Object> l = new Local<String>();
+                t = l;
+              }
+              void instanceMethod() {
+                class Local<T extends @Nullable Object> {}
+                Local<? extends Object> t = new Local<String>();
+                Local<? extends Object> l = new Local<String>();
+                t = l;
+              }
+              static void staticMethod() {
+                class Local<T extends @Nullable Object> {}
+                Local<? extends Object> t = new Local<String>();
+                Local<? extends Object> l = new Local<String>();
+                t = l;
+              }
+            }
+            """)
         .doTest();
   }
 }

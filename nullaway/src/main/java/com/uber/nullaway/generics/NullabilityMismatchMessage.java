@@ -16,7 +16,6 @@ import com.sun.tools.javac.code.BoundKind;
 import com.sun.tools.javac.code.Symbol;
 import com.sun.tools.javac.code.Symtab;
 import com.sun.tools.javac.code.Type;
-import com.sun.tools.javac.code.TypeTag;
 import com.sun.tools.javac.code.Types;
 import com.sun.tools.javac.tree.JCTree;
 import com.uber.nullaway.Config;
@@ -128,10 +127,11 @@ import org.jspecify.annotations.Nullable;
  * an edit to it would be a guess at what that signature is for; taking a {@code @Nullable} away
  * would be a guess of the same kind about a contract the author stated on purpose.
  *
- * <p>A fix also has to survive printing. The printer shows {@code @Nullable} and drops every other
- * type-use annotation, and it writes the dimensions of a nested array in the reverse of the order a
- * declaration gives them, so a type carrying another annotation, or an annotation on a dimension of
- * a nested array, is not offered.
+ * <p>A fix also has to survive printing. The printer shows an annotation named {@code Nullable} and
+ * drops every other type-use annotation, a custom nullable annotation of another name included, and
+ * it writes the dimensions of a nested array in the reverse of the order a declaration gives them,
+ * so a type carrying another annotation, or an annotation on a dimension of a nested array, is not
+ * offered.
  */
 final class NullabilityMismatchMessage {
 
@@ -291,7 +291,8 @@ final class NullabilityMismatchMessage {
     message.append(
         String.format(
             "\n  possible fix: declare %s as %s",
-            variable.getSimpleName(), GenericsChecks.prettyTypeForError(type, state)));
+            variable.getSimpleName(),
+            GenericTypePrettyPrintingVisitor.printForFixLine(type, state)));
     if (config.suggestSuppressions()) {
       // the run asks for the suppression ErrorBuilder adds after these fixes, and patching
       // applies only the first fix of a diagnostic
@@ -901,14 +902,16 @@ final class NullabilityMismatchMessage {
    * Returns whether {@code type} prints as a type a reader can declare, so that a fix pasting it
    * says what the reader gets.
    *
-   * <p>This mirrors {@link GenericTypePrettyPrintingVisitor}, which prints {@code @Nullable} and
-   * drops every other type-use annotation, and has four arms whose output no declaration may hold
-   * or that denotes nothing: a captured wildcard prints as {@code capture of ?}, an intersection as
-   * {@code A & B}, an anonymous class under its binary name, and a type that did not resolve under
-   * a bare name. Dispatch is by visitor rather than by {@code instanceof} because {@link
-   * Type.CapturedType} extends {@link Type.TypeVar} and {@link Type.IntersectionClassType} extends
-   * {@link Type.ClassType}, so a chain of {@code instanceof} arms would classify a capture as a
-   * type variable.
+   * <p>This mirrors {@link GenericTypePrettyPrintingVisitor}, which prints the annotation {@link
+   * GenericTypePrettyPrintingVisitor#printedAnnotation} returns and drops every other type-use
+   * annotation, prints the enclosing type only where {@link
+   * GenericTypePrettyPrintingVisitor#printsEnclosingType} holds, and has four arms whose output no
+   * declaration may hold or that denotes nothing: a captured wildcard prints as {@code capture of
+   * ?}, an intersection as {@code A & B}, an anonymous class under its binary name, and a type that
+   * did not resolve under a bare name. Dispatch is by visitor rather than by {@code instanceof}
+   * because {@link Type.CapturedType} extends {@link Type.TypeVar} and {@link
+   * Type.IntersectionClassType} extends {@link Type.ClassType}, so a chain of {@code instanceof}
+   * arms would classify a capture as a type variable.
    */
   private boolean isDeclarable(Type type) {
     return type.accept(declarabilityVisitor, null);
@@ -926,8 +929,8 @@ final class NullabilityMismatchMessage {
               return false;
             }
           }
-          Type enclosingType = t.getEnclosingType();
-          return enclosingType.hasTag(TypeTag.NONE) || enclosingType.accept(this, null);
+          return !GenericTypePrettyPrintingVisitor.printsEnclosingType(t)
+              || t.getEnclosingType().accept(this, null);
         }
 
         @Override
@@ -972,14 +975,16 @@ final class NullabilityMismatchMessage {
     return false;
   }
 
-  /** Returns whether the only type-use annotation on {@code type} itself is a nullable one. */
-  private boolean printsEveryAnnotation(Type type) {
-    for (Attribute.TypeCompound annotation : type.getAnnotationMirrors()) {
-      if (!Nullness.isNullableAnnotation(annotation.type.toString(), config)) {
-        return false;
-      }
-    }
-    return true;
+  /**
+   * Returns whether every type-use annotation on {@code type} itself is the one the printer prints,
+   * so that a custom nullable annotation of another name withholds the fix rather than being
+   * dropped from it.
+   */
+  private static boolean printsEveryAnnotation(Type type) {
+    List<Attribute.TypeCompound> annotations = type.getAnnotationMirrors();
+    return annotations.isEmpty()
+        || (annotations.size() == 1
+            && GenericTypePrettyPrintingVisitor.printedAnnotation(type) != null);
   }
 
   /** Returns the named class declaring {@code typeVariable}, or {@code null} if there is none. */

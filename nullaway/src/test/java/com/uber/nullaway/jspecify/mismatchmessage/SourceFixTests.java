@@ -1,5 +1,8 @@
 package com.uber.nullaway.jspecify.mismatchmessage;
 
+import com.google.errorprone.CompilationTestHelper;
+import com.uber.nullaway.generics.JSpecifyJavacConfig;
+import java.util.List;
 import java.util.Map;
 import org.junit.Test;
 
@@ -130,7 +133,7 @@ public class SourceFixTests extends MismatchMessageTestBase {
             target: Collection<? extends Object> []
                                          ^^^^^^
             note: the unbounded wildcard ? in List<?> has the upper bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
-            possible fix: declare lists as List<? extends Object> []
+            possible fix: declare lists as List<? extends Object>[]
         """,
         """
         static void takeArray(Collection<? extends Object>[] c) {}
@@ -351,12 +354,17 @@ public class SourceFixTests extends MismatchMessageTestBase {
         """);
   }
 
-  // The printer drops @Tainted from the printed types, so TAINTED differs from PLAIN only by the
-  // missing fix line.
+  // The printer drops @Tainted and the custom nullable @CanBeNull from the printed types, so
+  // TAINTED and CUSTOM_NULLABLE differ from PLAIN only by the missing fix line.
   @Test
   public void theFixIsWithheldWhereItsPrintedFormWouldDropAnAnnotation() {
-    assertMessages(
-        Map.of(
+    CompilationTestHelper helper =
+        makeTestHelperWithArgs(
+            JSpecifyJavacConfig.withJSpecifyModeArgs(
+                List.of(
+                    "-XepOpt:NullAway:OnlyNullMarked=true",
+                    "-XepOpt:NullAway:CustomNullableAnnotations=Test.CanBeNull")));
+    Map.of(
             "PLAIN",
             """
             incompatible nullability in type argument for K of Map -> upper bound of wildcard: source has @Nullable Object where target requires Object
@@ -384,10 +392,31 @@ public class SourceFixTests extends MismatchMessageTestBase {
                 target: Map<? extends Object, String []>
                                       ^^^^^^
                 note: the unbounded wildcard ? in Map<?, String []> has the upper bound of type parameter K of Map, which is @Nullable Object (JLS 5.1.10)
-            """),
-        """
+            """,
+            "CUSTOM_NULLABLE",
+            """
+            incompatible nullability in type argument for K of Map -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                source: Map<?, String>
+                            ^
+                target: Map<? extends Object, String>
+                                      ^^^^^^
+                note: the unbounded wildcard ? in Map<?, String> has the upper bound of type parameter K of Map, which is @Nullable Object (JLS 5.1.10)
+            """)
+        .forEach((key, expected) -> helper.expectErrorMessage(key, messageIs(expected)));
+    helper
+        .addSourceLines(
+            "Test.java",
+            nullMarkedClass(
+                """
         @java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE_USE)
         @interface Tainted {}
+        @java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE_USE)
+        @interface CanBeNull {}
+        static void takeCustom(Map<? extends Object, @CanBeNull String> m) {}
+        void customNullable(Map<?, @CanBeNull String> custom) {
+          // BUG: Diagnostic matches: CUSTOM_NULLABLE
+          takeCustom(custom);
+        }
         static void take(Map<? extends Object, String> m) {}
         static void takeArrays(Map<? extends Object, @Tainted String[]> m) {}
         void plain(Map<?, String> plain) {
@@ -401,6 +430,40 @@ public class SourceFixTests extends MismatchMessageTestBase {
         void taintedArrayElement(Map<?, @Tainted String[]> m) {
           // BUG: Diagnostic matches: TAINTED_ARRAY_ELEMENT
           takeArrays(m);
+        }
+        """))
+        .doTest();
+  }
+
+  @Test
+  public void aLocalClassIsPrintedUnderItsSimpleName() {
+    String expected =
+        """
+        incompatible nullability in type argument for T of Local -> upper bound of wildcard: source has @Nullable Object where target requires Object
+            source: Local<?>
+                          ^
+            target: Local<? extends Object>
+                                    ^^^^^^
+            note: the unbounded wildcard ? in Local<?> has the upper bound of type parameter T of Local, which is @Nullable Object (JLS 5.1.10)
+            possible fix: declare l as Local<? extends Object>
+          Did you mean 'Local<? extends Object> l = new Local<String>();'?
+        """;
+    assertMessages(
+        Map.of("INSTANCE_METHOD", expected, "STATIC_METHOD", expected),
+        """
+        void instanceMethod() {
+          class Local<T extends @Nullable Object> {}
+          Local<? extends Object> t = new Local<String>();
+          Local<?> l = new Local<String>();
+          // BUG: Diagnostic matches: INSTANCE_METHOD
+          t = l;
+        }
+        static void staticMethod() {
+          class Local<T extends @Nullable Object> {}
+          Local<? extends Object> t = new Local<String>();
+          Local<?> l = new Local<String>();
+          // BUG: Diagnostic matches: STATIC_METHOD
+          t = l;
         }
         """);
   }
