@@ -65,12 +65,7 @@ public final class ConstraintSolverImpl implements ConstraintSolver {
 
   /** Per-variable state (nullability, sub-/supertype edges). */
   private static final class VarState {
-    /**
-     * Indicates whether the type variable has a @Nullable upper bound, and thus can be @Nullable
-     * itself. Not strictly necessary for constraint solving, but allows us to give a more useful
-     * diagnostic if we get a contradiction due to the @NonNull upper bound, which could be helpful
-     * in the future.
-     */
+    /** Whether the upper bound permits a nullable solution for this variable. */
     final boolean nullableAllowed;
 
     NullnessState nullness = NullnessState.UNKNOWN;
@@ -95,30 +90,44 @@ public final class ConstraintSolverImpl implements ConstraintSolver {
   /* ───────────────────── public API ───────────────────── */
 
   @Override
+  @SuppressWarnings({"ReferenceEquality", "TypeEquals"}) // Check whether javac reused the bound.
   public Map<Element, Type.TypeVar> registerInferenceVariables(
-      Tree site, List<? extends Element> typeVariables) {
+      Tree site, List<? extends Type> typeVariables) {
 
     // First create all the fresh type variables, since the upper bound of one type variable can
     // refer to others, e.g., <T extends Comparable<T>> or <T, U extends T>.
     Map<Element, Type.TypeVar> fresh = new LinkedHashMap<>();
-    for (Element typeVariable : typeVariables) {
+    for (Type typeVariable : typeVariables) {
       FreshTypeVariableSymbol symbol =
-          new FreshTypeVariableSymbol((Symbol.TypeVariableSymbol) typeVariable);
-      fresh.put(typeVariable, (Type.TypeVar) symbol.type);
+          new FreshTypeVariableSymbol((Symbol.TypeVariableSymbol) typeVariable.tsym);
+      fresh.put(typeVariable.tsym, (Type.TypeVar) symbol.type);
     }
     // Rebind references in upper bounds as well: following a bound such as V extends Box<T>
     // must lead to this site's fresh T, not back to the fixed declaration variable.
     Types types = state.getTypes();
-    for (Map.Entry<Element, Type.TypeVar> entry : fresh.entrySet()) {
-      Type.TypeVar declared = (Type.TypeVar) ((Symbol) entry.getKey()).type;
-      entry
-          .getValue()
-          .setUpperBound(
-              TypeSubstitutionUtils.substituteTypeVariables(
-                  declared.getUpperBound(), fresh, types, config));
-    }
-    for (Map.Entry<Element, Type.TypeVar> entry : fresh.entrySet()) {
-      inferenceVariables.put(entry.getValue().tsym, new InferenceVariable(entry.getKey(), site));
+    for (Type typeVariable : typeVariables) {
+      Type.TypeVar freshVariable = castToNonNull(fresh.get(typeVariable.tsym));
+      Type upperBound = typeVariable.getUpperBound();
+      Type declaredBound = typeVariable.tsym.type.getUpperBound();
+      if (upperBound instanceof WildcardType wildcard) {
+        // A lower bound is the subtype an instantiation of the receiver must accept.
+        Type inferenceBound =
+            wildcard.kind == BoundKind.SUPER
+                ? castToNonNull(wildcard.getSuperBound())
+                : GenericsUtils.wildcardUpperBound(wildcard, state, config, handler);
+        upperBound =
+            TypeSubstitutionUtils.restoreExplicitNullabilityAnnotations(
+                wildcard, inferenceBound, types, config);
+      }
+      if (upperBound != declaredBound) {
+        // javac's receiver substitution can drop annotations on a use such as @NonNull X.
+        upperBound =
+            TypeSubstitutionUtils.restoreExplicitNullabilityAnnotations(
+                declaredBound, upperBound, types, config);
+      }
+      freshVariable.setUpperBound(
+          TypeSubstitutionUtils.substituteTypeVariables(upperBound, fresh, types, config));
+      inferenceVariables.put(freshVariable.tsym, new InferenceVariable(typeVariable.tsym, site));
     }
 
     return fresh;
@@ -395,7 +404,7 @@ public final class ConstraintSolverImpl implements ConstraintSolver {
         case NONNULL -> {
           /* S <: tv  &  tv NONNULL  ⇒  S NONNULL */
           for (InferenceVariable sub : st.subtypes) {
-            if (updateNullness(sub, NullnessState.NONNULL)) {
+            if (updateNullness(sub, castToNonNull(vars.get(sub)), NullnessState.NONNULL)) {
               work.add(sub);
             }
           }
@@ -403,7 +412,7 @@ public final class ConstraintSolverImpl implements ConstraintSolver {
         case NULLABLE -> {
           /* tv <: T  &  tv NULLABLE  ⇒  T NULLABLE */
           for (InferenceVariable sup : st.supertypes) {
-            if (updateNullness(sup, NullnessState.NULLABLE)) {
+            if (updateNullness(sup, castToNonNull(vars.get(sup)), NullnessState.NULLABLE)) {
               work.add(sup);
             }
           }
@@ -450,16 +459,16 @@ public final class ConstraintSolverImpl implements ConstraintSolver {
     InferenceVariable sVar = inferenceVariableForUse(s);
     InferenceVariable tVar = inferenceVariableForUse(t);
     if (sVar != null && tVar != null) {
-      getState(sVar).supertypes.add(tVar);
-      getState(tVar).subtypes.add(sVar);
+      getState(sVar, s.tsym).supertypes.add(tVar);
+      getState(tVar, t.tsym).subtypes.add(sVar);
     }
 
     /* top-level nullability rules */
     if (isKnownNonNull(t) && sVar != null) {
-      updateNullness(sVar, NullnessState.NONNULL);
+      updateNullness(sVar, getState(sVar, s.tsym), NullnessState.NONNULL);
     }
     if (isKnownNullable(s) && tVar != null) {
-      updateNullness(tVar, NullnessState.NULLABLE);
+      updateNullness(tVar, getState(tVar, t.tsym), NullnessState.NULLABLE);
     }
   }
 
@@ -470,10 +479,8 @@ public final class ConstraintSolverImpl implements ConstraintSolver {
    *
    * @throws UnsatisfiableConstraintsException if the constraint leads to a contradiction
    */
-  private boolean updateNullness(InferenceVariable inferenceVar, NullnessState n)
+  private boolean updateNullness(InferenceVariable inferenceVar, VarState st, NullnessState n)
       throws UnsatisfiableConstraintsException {
-    VarState st = getState(inferenceVar);
-
     if (st.nullness == n) {
       return false;
     }
@@ -489,12 +496,12 @@ public final class ConstraintSolverImpl implements ConstraintSolver {
 
   /* ───────────────────── helpers & stubs ───────────────────── */
 
-  private VarState getState(InferenceVariable inferenceVar) {
+  /** Returns the state for the variable, whose fresh symbol carries its site-specific bound. */
+  private VarState getState(InferenceVariable inferenceVar, Element freshSymbol) {
     return vars.computeIfAbsent(
         inferenceVar,
-        v ->
-            new VarState(
-                GenericsUtils.upperBoundIsNullable(v.typeVariable(), config, handler, state)));
+        unused ->
+            new VarState(GenericsUtils.upperBoundIsNullable(freshSymbol, config, handler, state)));
   }
 
   /**

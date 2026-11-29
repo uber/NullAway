@@ -6,7 +6,6 @@ import com.google.common.base.Verify;
 import com.google.errorprone.VisitorState;
 import com.google.errorprone.suppliers.Supplier;
 import com.google.errorprone.suppliers.Suppliers;
-import com.google.errorprone.util.ASTHelpers;
 import com.sun.source.tree.MemberReferenceTree;
 import com.sun.tools.javac.code.BoundKind;
 import com.sun.tools.javac.code.Symbol;
@@ -531,11 +530,7 @@ public class GenericsUtils {
     return typeArgument;
   }
 
-  /**
-   * Handler for method reference type relations, used by {{@link
-   * #processMethodRefTypeRelations(GenericsChecks, Type, MemberReferenceTree, VisitorState,
-   * MethodRefTypeRelationHandler)}}
-   */
+  /** Receives subtype relations between a method reference and its target signature. */
   @FunctionalInterface
   interface MethodRefTypeRelationHandler {
     void handle(Type subtype, Type supertype, MethodRefTypeRelationKind relationKind);
@@ -547,7 +542,8 @@ public class GenericsUtils {
    * unbound method references and varargs.
    *
    * @param genericsChecks generics checks object
-   * @param targetType type to which method reference is being assigned
+   * @param resolvedMethodReference the referenced method and functional interface types
+   * @param referencedMethod the referenced method symbol
    * @param memberReferenceTree the method reference tree
    * @param state visitor state whose current path ends at {@code memberReferenceTree}
    * @param relationHandler handler to invoke for each type relation
@@ -555,7 +551,8 @@ public class GenericsUtils {
   @SuppressWarnings("ReferenceEquality") // deliberate reference equality check
   static void processMethodRefTypeRelations(
       GenericsChecks genericsChecks,
-      Type targetType,
+      ResolvedMethodReference resolvedMethodReference,
+      Symbol.MethodSymbol referencedMethod,
       MemberReferenceTree memberReferenceTree,
       VisitorState state,
       MethodRefTypeRelationHandler relationHandler) {
@@ -566,17 +563,6 @@ public class GenericsUtils {
         state.getPath().getLeaf());
     Types types = state.getTypes();
 
-    // First, resolve the referenced method and its qualifier type.
-    Symbol.MethodSymbol referencedMethod = ASTHelpers.getSymbol(memberReferenceTree);
-    if (referencedMethod == null) { // diff-coverage: ignore -- Unattributed javac tree.
-      return;
-    }
-    ResolvedMethodReference resolvedMethodReference =
-        genericsChecks.resolveMemberReference(
-            memberReferenceTree, referencedMethod, targetType, state);
-    if (resolvedMethodReference == null) {
-      return;
-    }
     Type qualifierType = resolvedMethodReference.qualifierType();
     Type.MethodType referencedMethodType = resolvedMethodReference.methodType();
 

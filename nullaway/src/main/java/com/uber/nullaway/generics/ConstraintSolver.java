@@ -34,19 +34,20 @@ public interface ConstraintSolver {
    * fresh type variables for the declared ones in all types used to generate constraints for {@code
    * site}, so that each occurrence of a type variable in a constraint identifies the site it
    * belongs to. The fresh type variables have the same name and owner as the declared type
-   * variables, with references in their upper bounds rebound to the fresh variables. Their symbols
-   * retain the original declaration for library-modeled bound nullability, even when a separate
-   * inference problem treats the fresh variables as fixed types.
+   * variables, with references in the supplied upper bounds rebound to the fresh variables. Their
+   * symbols retain the original declaration for library-modeled bound nullability, even when a
+   * separate inference problem treats the fresh variables as fixed types.
    *
    * <p>Register each site once per inference problem. Constraint generation visits each call or
    * method-reference tree once; separate inference problems use separate solvers.
    *
    * @param site the tree whose type arguments are inferred
-   * @param typeVariables the declared type variables inferred at {@code site}
+   * @param typeVariables the type variables inferred at {@code site}, with any site-specific bound
+   *     substitutions applied and with their original declaration symbols
    * @return a map from each declared type variable to its fresh type variable for {@code site}
    */
   Map<Element, Type.TypeVar> registerInferenceVariables(
-      Tree site, List<? extends Element> typeVariables);
+      Tree site, List<? extends Type> typeVariables);
 
   /**
    * Returns whether {@code type}, including its nested types and bounds, mentions a fresh type

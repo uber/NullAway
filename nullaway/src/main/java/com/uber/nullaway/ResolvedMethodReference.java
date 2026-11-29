@@ -3,6 +3,7 @@ package com.uber.nullaway;
 import com.sun.tools.javac.code.Symbol;
 import com.sun.tools.javac.code.Type;
 import com.uber.nullaway.handlers.Handler.NullnessHint;
+import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -11,6 +12,7 @@ import org.jspecify.annotations.Nullable;
  * @param methodType the referenced method's type, with receiver and available method type-argument
  *     substitutions and handler-provided models applied in JSpecify mode, or its declared type
  *     otherwise
+ * @param typeVariables the referenced method's type variables with receiver-substituted bounds
  * @param qualifierType the instance receiver's type in JSpecify mode, instantiated from the
  *     functional interface's receiver parameter for an unbound reference; {@code null} for static
  *     references, outside JSpecify mode, or when unavailable
@@ -25,6 +27,7 @@ import org.jspecify.annotations.Nullable;
  */
 public record ResolvedMethodReference(
     Type.MethodType methodType,
+    List<Type> typeVariables,
     @Nullable Type qualifierType,
     Symbol.MethodSymbol functionalInterfaceMethod,
     Type.MethodType functionalInterfaceMethodType,

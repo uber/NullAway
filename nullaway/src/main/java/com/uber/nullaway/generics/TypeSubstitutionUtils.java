@@ -97,12 +97,20 @@ public class TypeSubstitutionUtils {
    * @return the type of {@code sym} as a member of {@code t}
    */
   public static Type memberType(Types types, Type t, Symbol sym, Config config) {
+    return memberType(types, t, sym, config, /* preserveMethodBounds= */ false);
+  }
+
+  /**
+   * Returns the annotated member type. When {@code preserveMethodBounds} is true, an inherited
+   * generic method's type variables have the bounds substituted through the annotated supertype.
+   */
+  static Type memberType(
+      Types types, Type t, Symbol sym, Config config, boolean preserveMethodBounds) {
     // javac's memberType needs a class type: a type variable or capture is replaced by its upper
     // bound, captured as javac does for a member access, so a wildcard in the bound such as
     // B extends Box<? extends T> gives the member the capture of that wildcard
     Type site = t instanceof DeclaredType ? t : types.capture(types.skipTypeVars(t, true));
     Type origType = sym.type;
-    Type memberType = types.memberType(site, sym);
     Type annotationSource = origType;
     if (site instanceof Type.ClassType classType
         && !classType.isRaw()
@@ -120,15 +128,18 @@ public class TypeSubstitutionUtils {
         annotationSource =
             restoreExplicitNullabilityAnnotations(
                 origType, asMemberOfAnnotatedOwner, types, config);
+        if (preserveMethodBounds) {
+          // The annotation restoration below visits the signature but leaves its bounds alone.
+          return annotationSource;
+        }
       }
     }
     // Here, annotationSource is the type of the member in the superclass with all proper
     // annotations.  But, it might still have generic type variables, which have been properly
     // instantiated in memberType.  So, as a final step, restore the annotations from
     // annotationSource onto memberType.
-    Type result =
-        restoreExplicitNullabilityAnnotations(annotationSource, memberType, types, config);
-    return result;
+    return restoreExplicitNullabilityAnnotations(
+        annotationSource, types.memberType(site, sym), types, config);
   }
 
   /**

@@ -5,6 +5,7 @@ import static com.uber.nullaway.NullabilityUtil.castToNonNull;
 import static com.uber.nullaway.NullabilityUtil.pathWithLeaf;
 import static com.uber.nullaway.generics.TypeMetadataBuilder.TYPE_METADATA_BUILDER;
 import static java.util.stream.Collectors.joining;
+import static java.util.stream.Collectors.toCollection;
 
 import com.google.common.base.Preconditions;
 import com.google.common.base.Verify;
@@ -1716,9 +1717,12 @@ public final class GenericsChecks {
     // polynull variable), and use the call-specific inference variables returned by the solver in
     // place of the declared type variables. This keeps the constraints for different calls to the
     // same generic method separate; see https://github.com/uber/NullAway/issues/1291
-    List<Element> typeParameters = new ArrayList<>(getCallTypeParameters(callTree));
+    List<Type> typeParameters =
+        getCallTypeParameters(callTree).stream()
+            .map(Symbol.TypeVariableSymbol::asType)
+            .collect(toCollection(ArrayList::new));
     if (polyNullContext != null) {
-      typeParameters.add(polyNullContext.inferenceVariable().asElement());
+      typeParameters.add(polyNullContext.inferenceVariable());
     }
     Map<Element, Type.TypeVar> inferenceVariables =
         solver.registerInferenceVariables(callTree, typeParameters);
@@ -2015,26 +2019,32 @@ public final class GenericsChecks {
       MemberReferenceTree memberReferenceTree,
       @Nullable Set<Tree> allInferenceSites) {
     Symbol.MethodSymbol referencedMethod = ASTHelpers.getSymbol(memberReferenceTree);
-    Map<Element, Type.TypeVar> inferenceVariables;
-    if (referencedMethod != null
-        && hasOmittedMethodReferenceTypeArguments(memberReferenceTree, referencedMethod)) {
-      inferenceVariables =
-          solver.registerInferenceVariables(
-              memberReferenceTree, referencedMethod.getTypeParameters());
-    } else {
-      inferenceVariables = Map.of();
+    if (referencedMethod == null) { // diff-coverage: ignore -- Unattributed javac tree.
+      return;
     }
+    boolean inferTypeArguments =
+        hasOmittedMethodReferenceTypeArguments(memberReferenceTree, referencedMethod);
     Type groundTargetType = GenericsUtils.groundTargetType(lhsType, state, config, handler);
     if (allInferenceSites != null
-        && (!inferenceVariables.isEmpty() || solver.containsInferenceVariable(groundTargetType))) {
+        && (inferTypeArguments || solver.containsInferenceVariable(groundTargetType))) {
       allInferenceSites.add(memberReferenceTree);
     }
     if (solver.hasDeferredFailure()) {
       return;
     }
+    ResolvedMethodReference resolved =
+        resolveMemberReference(memberReferenceTree, referencedMethod, groundTargetType, state);
+    if (resolved == null) {
+      return;
+    }
+    Map<Element, Type.TypeVar> inferenceVariables =
+        inferTypeArguments
+            ? solver.registerInferenceVariables(memberReferenceTree, resolved.typeVariables())
+            : Map.of();
     GenericsUtils.processMethodRefTypeRelations(
         this,
-        groundTargetType,
+        resolved,
+        referencedMethod,
         memberReferenceTree,
         state,
         (subtype, supertype, relationKind) -> {
@@ -2127,12 +2137,19 @@ public final class GenericsChecks {
         }
       }
     }
-    Type.MethodType methodType =
-        config.isJSpecifyMode()
-            ? castToNonNull(
-                getMemberReferenceMethodType(
-                    memberReferenceTree, referencedMethod, qualifierType, state))
-            : referencedMethod.type.asMethodType();
+    Type memberType;
+    Type.MethodType methodType;
+    if (config.isJSpecifyMode()) {
+      memberType =
+          getMethodReferenceTypeAsMember(
+              memberReferenceTree, referencedMethod, qualifierType, state);
+      methodType =
+          applyMethodReferenceTypeArguments(
+              memberReferenceTree, referencedMethod, memberType, state);
+    } else {
+      memberType = referencedMethod.type;
+      methodType = memberType.asMethodType();
+    }
     NullnessHint returnNullnessHint = NullnessHint.UNKNOWN;
     if (!referencedMethod.isVarArgs() && !functionalInterfaceMethod.isVarArgs()) {
       returnNullnessHint =
@@ -2154,6 +2171,7 @@ public final class GenericsChecks {
     }
     return new ResolvedMethodReference(
         methodType,
+        memberType instanceof Type.ForAll forAll ? forAll.tvars : List.of(),
         qualifierType,
         functionalInterfaceMethod,
         functionalInterfaceMethodType,
@@ -2232,7 +2250,22 @@ public final class GenericsChecks {
     if (!config.isJSpecifyMode()) {
       return null;
     }
-    Type.MethodType result = overridingMethod.asType().asMethodType();
+    Type memberType =
+        getMethodReferenceTypeAsMember(
+            memberReferenceTree, overridingMethod, qualifierExpressionType, state);
+    return applyMethodReferenceTypeArguments(
+        memberReferenceTree, overridingMethod, memberType, state);
+  }
+
+  /**
+   * Returns the referenced method's type as a member of the receiver, including any method type
+   * variables with their receiver-substituted bounds.
+   */
+  private Type getMethodReferenceTypeAsMember(
+      MemberReferenceTree memberReferenceTree,
+      Symbol.MethodSymbol overridingMethod,
+      @Nullable Type qualifierExpressionType,
+      VisitorState state) {
     if (!overridingMethod.isStatic()) {
       // This handles any generic type parameters of the qualifier of the member reference, e.g. for
       // x::m, where x is of type Foo<Integer>, it handles the type parameter Integer wherever it
@@ -2242,12 +2275,28 @@ public final class GenericsChecks {
               ? qualifierExpressionType
               : ASTHelpers.getType(memberReferenceTree.getQualifierExpression());
       if (qualifierType != null && !qualifierType.isRaw()) {
-        result =
-            TypeSubstitutionUtils.memberType(
-                    state.getTypes(), qualifierType, overridingMethod, config)
-                .asMethodType();
+        return TypeSubstitutionUtils.memberType(
+            state.getTypes(),
+            qualifierType,
+            overridingMethod,
+            config,
+            /* preserveMethodBounds= */ hasOmittedMethodReferenceTypeArguments(
+                memberReferenceTree, overridingMethod));
       }
     }
+    return overridingMethod.asType();
+  }
+
+  /**
+   * Returns the referenced method's signature with explicit or cached method type arguments and
+   * library models applied.
+   */
+  private Type.MethodType applyMethodReferenceTypeArguments(
+      MemberReferenceTree memberReferenceTree,
+      Symbol.MethodSymbol overridingMethod,
+      Type memberType,
+      VisitorState state) {
+    Type.MethodType result = memberType.asMethodType();
     List<? extends ExpressionTree> typeArgumentTrees = memberReferenceTree.getTypeArguments();
     if (typeArgumentTrees != null
         && !typeArgumentTrees.isEmpty()
@@ -3048,12 +3097,26 @@ public final class GenericsChecks {
                         handler)) {
                   Type groundFormalParameter =
                       GenericsUtils.groundTargetType(formalParameter, state, config, handler);
+                  Symbol.MethodSymbol referencedMethod =
+                      castToNonNull(ASTHelpers.getSymbol(memberReferenceTree));
                   inferMethodReferenceTypeArguments(
-                      memberReferenceTree, groundFormalParameter, actualParameterAndState.state());
-                  if (!hasReportedInferenceFailure(memberReferenceTree)) {
+                      memberReferenceTree,
+                      referencedMethod,
+                      groundFormalParameter,
+                      actualParameterAndState.state());
+                  ResolvedMethodReference resolved =
+                      hasReportedInferenceFailure(memberReferenceTree)
+                          ? null
+                          : resolveMemberReference(
+                              memberReferenceTree,
+                              referencedMethod,
+                              groundFormalParameter,
+                              actualParameterAndState.state());
+                  if (resolved != null) {
                     GenericsUtils.processMethodRefTypeRelations(
                         this,
-                        groundFormalParameter,
+                        resolved,
+                        referencedMethod,
                         memberReferenceTree,
                         actualParameterAndState.state(),
                         (subtype, supertype, relationKind) -> {
@@ -3130,8 +3193,10 @@ public final class GenericsChecks {
    * reads cached results, so it never starts this inference.
    */
   private void inferMethodReferenceTypeArguments(
-      MemberReferenceTree tree, Type targetType, VisitorState state) {
-    Symbol.MethodSymbol referencedMethod = castToNonNull(ASTHelpers.getSymbol(tree));
+      MemberReferenceTree tree,
+      Symbol.MethodSymbol referencedMethod,
+      Type targetType,
+      VisitorState state) {
     if (!hasOmittedMethodReferenceTypeArguments(tree, referencedMethod)
         || inferenceResultsBySite.containsKey(tree)) {
       return;
@@ -4125,7 +4190,7 @@ public final class GenericsChecks {
     ConstraintSolver solver = makeSolver(state, analysis);
     Map<Element, Type.TypeVar> inferenceVariables =
         solver.registerInferenceVariables(
-            invocationTree, List.of(inferenceContext.inferenceVariable().asElement()));
+            invocationTree, List.of(inferenceContext.inferenceVariable()));
     inferenceContext =
         PolyNullInference.substituteInferenceVariables(
             inferenceContext, inferenceVariables, state, config);

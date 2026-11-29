@@ -427,6 +427,12 @@ public class GenericMethodLambdaOrMethodRefArgTests extends NullAwayTestsBase {
               }
             }
             """);
+    return compileGenericMethodReferenceDiagnostics(source, warnOnInferenceFailure);
+  }
+
+  /** Compiles a method-reference test fixture with the requested inference-warning setting. */
+  private List<String> compileGenericMethodReferenceDiagnostics(
+      JavaFileObject source, boolean warnOnInferenceFailure) {
     return compileAndReportDiagnostics(
         List.of(source),
         JSpecifyJavacConfig.withJSpecifyModeArgs(
@@ -435,6 +441,142 @@ public class GenericMethodLambdaOrMethodRefArgTests extends NullAwayTestsBase {
                 temporaryFolder.getRoot().getAbsolutePath(),
                 "-XepOpt:NullAway:AnnotatedPackages=com.uber",
                 "-XepOpt:NullAway:WarnOnGenericInferenceFailure=" + warnOnInferenceFailure)));
+  }
+
+  @Test
+  public void genericMethodReferenceInferenceHonorsReceiverSubstitutedBounds() {
+    assertThat(compileReceiverBoundReferenceDiagnostics(true))
+        .containsExactly(
+            "Test.java:17: [NullAway] inference failure: type variable T is constrained to be"
+                + " @Nullable, but its upper bound requires it to be @NonNull",
+            "Test.java:29: [NullAway] inference failure: type variable T is constrained to be"
+                + " @Nullable, but its upper bound requires it to be @NonNull",
+            "Test.java:38: [NullAway] inference failure: type variable T is constrained to be"
+                + " @Nullable, but its upper bound requires it to be @NonNull",
+            "Test.java:46: [NullAway] inference failure: type variable T is constrained to be"
+                + " @Nullable, but its upper bound requires it to be @NonNull",
+            "Test.java:46: [NullAway] incompatible types: Box<@Nullable String> cannot be converted"
+                + " to Box<String>",
+            "Test.java:57: [NullAway] inference failure: type variable T is constrained to be"
+                + " @Nullable, but its upper bound requires it to be @NonNull",
+            "Test.java:72: [NullAway] inference failure: type variable T is constrained to be"
+                + " @Nullable, but its upper bound requires it to be @NonNull");
+  }
+
+  @Test
+  public void receiverBoundReferenceCompatibilityCheckedWhenInferenceWarningsDisabled() {
+    assertThat(compileReceiverBoundReferenceDiagnostics(false))
+        .containsExactly(
+            "Test.java:17: [NullAway] referenced method returns Box<T>, but functional interface"
+                + " method returns Box<@Nullable String>, which has mismatched type parameter"
+                + " nullability",
+            "Test.java:29: [NullAway] referenced method returns Box<T>, but functional interface"
+                + " method returns Box<@Nullable String>, which has mismatched type parameter"
+                + " nullability",
+            "Test.java:38: [NullAway] referenced method returns Box<T>, but functional interface"
+                + " method returns Box<@Nullable String>, which has mismatched type parameter"
+                + " nullability",
+            "Test.java:46: [NullAway] incompatible types: Box<@Nullable String> cannot be converted"
+                + " to Box<String>",
+            "Test.java:57: [NullAway] referenced method returns Box<T>, but functional interface"
+                + " method returns Box<@Nullable String>, which has mismatched type parameter"
+                + " nullability",
+            "Test.java:72: [NullAway] referenced method returns Box<T>, but functional interface"
+                + " method returns Box<@Nullable String>, which has mismatched type parameter"
+                + " nullability");
+  }
+
+  /** Compiles references whose method type parameter is bounded by a receiver type parameter. */
+  private List<String> compileReceiverBoundReferenceDiagnostics(boolean warnOnInferenceFailure) {
+    JavaFileObject source =
+        FileObjects.forSourceLines(
+            "Test.java",
+            """
+            import java.util.function.Function;
+            import java.util.function.Supplier;
+            import org.jspecify.annotations.NonNull;
+            import org.jspecify.annotations.NullMarked;
+            import org.jspecify.annotations.Nullable;
+
+            @NullMarked
+            abstract class Test {
+              static class Box<T extends @Nullable Object> {}
+              abstract static class Factory<X extends @Nullable Object> {
+                abstract <T extends X> Box<T> box();
+              }
+              static void acceptsNullable(Supplier<Box<@Nullable String>> supplier) {}
+              static void acceptsNonNull(Supplier<Box<String>> supplier) {}
+
+              static void boundNonNullReceiverRejectsNullableTarget(Factory<String> factory) {
+                acceptsNullable(factory::box);
+              }
+              static void boundNullableReceiverAcceptsNullableTarget(Factory<@Nullable String> factory) {
+                acceptsNullable(factory::box);
+              }
+              static void boundNonNullReceiverAcceptsNonNullTarget(Factory<String> factory) {
+                acceptsNonNull(factory::box);
+              }
+
+              static void acceptsUnboundNonNull(Function<Factory<String>, Box<@Nullable String>> function) {}
+              static void acceptsUnboundNullable(Function<Factory<@Nullable String>, Box<@Nullable String>> function) {}
+              static void unboundNonNullReceiverRejectsNullableTarget() {
+                acceptsUnboundNonNull(Factory::box);
+              }
+              static void unboundNullableReceiverAcceptsNullableTarget() {
+                acceptsUnboundNullable(Factory::box);
+              }
+
+              abstract static class NonNullFactory<X extends @Nullable Object> extends Factory<@NonNull X> {}
+              abstract static class NullableFactory<X extends @Nullable Object> extends Factory<@Nullable X> {}
+              static void inheritedNonNullReceiverRejectsNullableTarget(NonNullFactory<@Nullable String> factory) {
+                acceptsNullable(factory::box);
+              }
+              static void inheritedNullableReceiverAcceptsNullableTarget(NullableFactory<String> factory) {
+                acceptsNullable(factory::box);
+              }
+
+              static <U extends @Nullable Object> void acceptsJoint(Supplier<Box<U>> supplier, Box<U> box) {}
+              static void jointInferenceRejectsNonNullBound(Factory<String> factory, Box<@Nullable String> box) {
+                acceptsJoint(factory::box, box);
+              }
+              static void jointInferenceAcceptsNullableBound(Factory<@Nullable String> factory, Box<@Nullable String> box) {
+                acceptsJoint(factory::box, box);
+              }
+
+              abstract static class ExplicitBounds<X extends @Nullable Object> {
+                abstract <T extends @NonNull X> Box<T> nonNullBox();
+                abstract <T extends @Nullable X> Box<T> nullableBox();
+              }
+              static void nonNullAnnotationOnBoundOverridesNullableReceiver(ExplicitBounds<@Nullable String> factory) {
+                acceptsNullable(factory::nonNullBox);
+              }
+              static void nullableAnnotationOnBoundOverridesNonNullReceiver(ExplicitBounds<String> factory) {
+                acceptsNullable(factory::nullableBox);
+              }
+
+              static void lowerBoundedWildcardAllowsNullableInference(
+                  Factory<? super @Nullable String> factory) {
+                acceptsNullable(factory::box);
+              }
+              abstract static class DependentFactory<A extends @Nullable Object, X extends A> {
+                abstract <T extends X> Box<T> box();
+              }
+              static void lowerBoundedWildcardWithNonNullBoundRejectsNullableInference(
+                  DependentFactory<String, ? super String> factory) {
+                acceptsNullable(factory::box);
+              }
+              static void lowerBoundedWildcardWithNullableBoundAllowsNullableInference(
+                  DependentFactory<@Nullable String, ? super @Nullable String> factory) {
+                acceptsNullable(factory::box);
+              }
+              static void acceptsCovariant(Supplier<Box<? extends @Nullable String>> supplier) {}
+              static void upperBoundedWildcardAcceptsCovariantTarget(
+                  Factory<? extends @Nullable String> factory) {
+                acceptsCovariant(factory::box);
+              }
+            }
+            """);
+    return compileGenericMethodReferenceDiagnostics(source, warnOnInferenceFailure);
   }
 
   @Test
@@ -1661,6 +1803,35 @@ public class GenericMethodLambdaOrMethodRefArgTests extends NullAwayTestsBase {
               Stream<ConditionalReturns> test(Stream<@Nullable Object> input) {
                 // Constructor allocations remain non-null even with a nullable library model.
                 return input.map(ConditionalReturns::new);
+              }
+            }
+            """)
+        .doTest();
+  }
+
+  @Test
+  public void constructorReferenceUsesExplicitTypeArgumentNullness() {
+    makeHelper()
+        .addSourceLines(
+            "Test.java",
+            """
+            import java.util.function.Function;
+            import org.jspecify.annotations.NullMarked;
+            import org.jspecify.annotations.Nullable;
+
+            @NullMarked
+            class Test {
+              static class Box {
+                <T extends @Nullable Object> Box(T value) {}
+              }
+
+              static Function<@Nullable String, Box> acceptsNullableInput() {
+                return Box::<@Nullable String>new;
+              }
+
+              static Function<@Nullable String, Box> rejectsNullableInput() {
+                // BUG: Diagnostic contains: parameter value of referenced method is @NonNull
+                return Box::<String>new;
               }
             }
             """)
