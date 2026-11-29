@@ -138,6 +138,16 @@ public class GenericsUtils {
   }
 
   /**
+   * Returns the upper bound {@code formalTypeVariable} declares, with the nullness {@link
+   * #wildcardUpperBound} gives an unbounded wildcard that instantiates it.
+   */
+  static Type declaredUpperBound(
+      Type.TypeVar formalTypeVariable, VisitorState state, Config config, Handler handler) {
+    return applyDeclarationUpperBoundNullabilityIfApplicable(
+        formalTypeVariable.getUpperBound(), formalTypeVariable, state, config, handler);
+  }
+
+  /**
    * Returns the effective upper bound of each type argument of {@code classType}.
    *
    * <p>For a non-wildcard argument, the effective upper bound is the argument itself. For a

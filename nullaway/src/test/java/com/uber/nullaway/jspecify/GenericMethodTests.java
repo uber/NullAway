@@ -2247,7 +2247,7 @@ public class GenericMethodTests extends NullAwayTestsBase {
                                     ^^^^^^^^^^^^
                         target: Foo<?>
                                     ^
-                        note: the wildcard in the source is the type argument for T of Box, and Box is unannotated
+                        note: capture of ? is a captured wildcard whose upper bound is @Nullable Object (JLS 5.1.10)
                     """))
         .addSourceLines(
             "Test.java",
@@ -2295,7 +2295,7 @@ public class GenericMethodTests extends NullAwayTestsBase {
                                     ^^^^^^^^^^^^^^^^^^^^^^
                         target: Foo<? extends Object>
                                               ^^^^^^
-                        note: the wildcard in the source is the type argument for T of Holder
+                        note: capture of ? is a captured wildcard whose upper bound is @Nullable Object (JLS 5.1.10)
                     """))
         .addSourceLines(
             "Test.java",
