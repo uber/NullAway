@@ -241,6 +241,7 @@ public class ViewedSourceTests extends MismatchMessageTestBase {
         """);
   }
 
+  // The target line of an intersection has no caret under either differing position (#2202).
   @Test
   public void eachComponentOfAnIntersectionTargetIsComparedUnderItsOwnView() {
     assertMessage(

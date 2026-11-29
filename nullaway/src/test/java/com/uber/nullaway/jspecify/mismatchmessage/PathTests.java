@@ -149,6 +149,8 @@ public class PathTests extends MismatchMessageTestBase {
         """);
   }
 
+  // The target line prints the dimensions innermost first, Integer @Nullable [] [] for the declared
+  // Integer[] @Nullable [], so it reads as the opposite nullness (#2201).
   @Test
   public void pathDescendsIntoEveryDimensionOfANestedArray() {
     assertMessage(
