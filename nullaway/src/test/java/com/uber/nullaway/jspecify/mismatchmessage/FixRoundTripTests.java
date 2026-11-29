@@ -44,13 +44,14 @@ import org.junit.rules.TemporaryFolder;
 
 /**
  * Applying a fix that a generic nullability mismatch message offers yields code that compiles and
- * that NullAway accepts where the fix claims it does. The Error Prone edit, applied as {@code
- * -XepPatchChecks} applies it, has to leave no generic mismatch on any line that names the
- * rewritten variable, since a reader applies it without judging it. A {@code declare <name> as
- * <type>} line, applied by writing {@code <type>} in place of the declared type of {@code <name>}
- * and of the nullable annotations among its modifiers, has to compile and leave no generic mismatch
- * on the line the diagnostic reported; uses elsewhere may still reject it, which is what {@code
- * possible} says.
+ * that NullAway accepts where the fix claims it does. A {@code declare <name> as <type>} line is
+ * applied by writing {@code <type>} in place of the declared type of {@code <name>} and of the
+ * nullable annotations among its modifiers, and the Error Prone edit as {@code -XepPatchChecks}
+ * applies it. A fix of the source, as a line or as the edit, has to leave no generic mismatch on
+ * any line that names the rewritten variable: its declaration, its initializer, every assignment to
+ * it, and the reported read. A fix of the target, the variable declared on the reported line, has
+ * to leave none on that line; a later read of the variable may still reject it, which is what
+ * {@code possible} says.
  */
 public class FixRoundTripTests {
 
@@ -63,8 +64,7 @@ public class FixRoundTripTests {
 
   @Test
   public void sourceEditWhoseInitializerRejectsTheRewrite() {
-    assertKnownFailure(
-        "fixed by C1 (F45, F77)",
+    assertRoundTrip(
         """
         static void take(Collection<? extends Object> c) {}
         static List<?> make() {
@@ -79,8 +79,7 @@ public class FixRoundTripTests {
 
   @Test
   public void sourceEditWhoseInitializerHasANullableTypeArgument() {
-    assertKnownFailure(
-        "fixed by C1 (F45, F77)",
+    assertRoundTrip(
         """
         static void take(Collection<? extends Object> c) {}
         void test() {
@@ -92,8 +91,7 @@ public class FixRoundTripTests {
 
   @Test
   public void sourceEditWhoseReassignmentRejectsTheRewrite() {
-    assertKnownFailure(
-        "fixed by C1 (F45, F77)",
+    assertRoundTrip(
         """
         static void take(Collection<? extends Object> c) {}
         static List<?> make() {
@@ -109,8 +107,7 @@ public class FixRoundTripTests {
 
   @Test
   public void targetEditOfALocalThatIsReturned() {
-    assertKnownFailure(
-        "fixed by C1 (F45, F77)",
+    assertRoundTrip(
         """
         Map<? extends Object, String> test(Map<? extends String, @Nullable String> m) {
           Map<? extends Object, String> declared = m;
@@ -190,8 +187,7 @@ public class FixRoundTripTests {
 
   @Test
   public void innerClassWithANullableModifier() {
-    assertKnownFailure(
-        "fixed by W1-B (F74); enable after merge",
+    assertRoundTrip(
         """
         class Inner<T extends @Nullable Object> {}
         void test(Inner<@Nullable String> src) {
@@ -204,9 +200,22 @@ public class FixRoundTripTests {
   }
 
   @Test
-  public void innerClassArrayWithANullableModifier() {
+  public void innerClassSourceWithANullableModifier() {
     assertKnownFailure(
         "fixed by W1-B (F74); enable after merge",
+        """
+        class Inner<T extends @Nullable Object> {}
+        static void take(@Nullable Inner<? extends Object> i) {}
+        void test() {
+          @Nullable Test.Inner<?> x = new Inner<String>();
+          take(x);
+        }
+        """);
+  }
+
+  @Test
+  public void innerClassArrayWithANullableModifier() {
+    assertRoundTrip(
         """
         class Inner<T extends @Nullable Object> {}
         void test(Inner<@Nullable String>[] src) {
@@ -328,8 +337,9 @@ public class FixRoundTripTests {
       for (String line : message.lines().toList()) {
         Matcher fix = FIX_LINE.matcher(line.trim());
         if (fix.find()) {
-          String rewritten =
-              withDeclaredType(test, fix.group(1), fix.group(2), extra.nullableAnnotationNames());
+          String name = fix.group(1);
+          Declaration declaration = declaration(test, name);
+          String rewritten = declaration.withType(fix.group(2), extra.nullableAnnotationNames());
           List<Diagnostic<? extends JavaFileObject>> after =
               compile(write("text", rewritten, extra), extra, false);
           assertWithMessage(
@@ -337,16 +347,25 @@ public class FixRoundTripTests {
                   line.trim(), message, rewritten)
               .that(errors(after))
               .isEmpty();
-          assertWithMessage(
-                  "generic mismatches on line %s, which the diagnostic reported, after applying"
-                      + " `%s` of the diagnostic\n%s\nto get\n%s",
-                  mismatch.getLineNumber(), line.trim(), message, rewritten)
-              .that(
-                  mismatches(after).stream()
-                      .filter(d -> d.getLineNumber() == mismatch.getLineNumber())
-                      .map(d -> d.getMessage(Locale.ROOT))
-                      .toList())
-              .isEmpty();
+          if (declaration.line() == mismatch.getLineNumber()) {
+            assertWithMessage(
+                    "generic mismatches on line %s, which the diagnostic reported, after applying"
+                        + " `%s` of the diagnostic\n%s\nto get\n%s",
+                    mismatch.getLineNumber(), line.trim(), message, rewritten)
+                .that(
+                    mismatches(after).stream()
+                        .filter(d -> d.getLineNumber() == mismatch.getLineNumber())
+                        .map(d -> d.getMessage(Locale.ROOT))
+                        .toList())
+                .isEmpty();
+          } else {
+            assertWithMessage(
+                    "generic mismatches on a line naming %s after applying `%s` of the"
+                        + " diagnostic\n%s\nto get\n%s",
+                    name, line.trim(), message, rewritten)
+                .that(mismatchesNaming(after, rewritten, List.of(name)))
+                .isEmpty();
+          }
         }
       }
     }
@@ -368,23 +387,31 @@ public class FixRoundTripTests {
     assertWithMessage("javac errors after applying the Error Prone edits to get\n%s", edited)
         .that(errors(after))
         .isEmpty();
-    List<String> lines = edited.lines().toList();
     assertWithMessage(
             "generic mismatches on a line naming %s after applying the Error Prone edits to get\n%s",
             names, edited)
-        .that(
-            mismatches(after).stream()
-                .filter(
-                    d ->
-                        names.stream()
-                            .anyMatch(
-                                name ->
-                                    Pattern.compile("\\b" + name + "\\b")
-                                        .matcher(lines.get((int) d.getLineNumber() - 1))
-                                        .find()))
-                .map(d -> "line " + d.getLineNumber() + ": " + d.getMessage(Locale.ROOT))
-                .toList())
+        .that(mismatchesNaming(after, edited, names))
         .isEmpty();
+  }
+
+  /**
+   * Returns the generic mismatches among {@code diagnostics} on a line of {@code source} that names
+   * one of {@code names}, each with its line number.
+   */
+  private static List<String> mismatchesNaming(
+      List<Diagnostic<? extends JavaFileObject>> diagnostics, String source, List<String> names) {
+    List<String> lines = source.lines().toList();
+    return mismatches(diagnostics).stream()
+        .filter(
+            d ->
+                names.stream()
+                    .anyMatch(
+                        name ->
+                            Pattern.compile("\\b" + name + "\\b")
+                                .matcher(lines.get((int) d.getLineNumber() - 1))
+                                .find()))
+        .map(d -> "line " + d.getLineNumber() + ": " + d.getMessage(Locale.ROOT))
+        .toList();
   }
 
   /** Writes {@code test} as {@code Test.java} and the files of {@code extra} into a new folder. */
@@ -465,13 +492,40 @@ public class FixRoundTripTests {
   }
 
   /**
-   * Returns {@code source} with {@code type} written in place of the declared type of the variable
-   * {@code name} and of the annotations among its modifiers whose simple name is in {@code
-   * nullableNames}, as a reader applies {@code declare <name> as <type>}.
+   * The declaration of a variable in {@code source}: its line, 1-based, and the positions of its
+   * type tree and of the nullable annotations among its modifiers.
    */
+  private record Declaration(
+      String source, long line, int typeStart, int typeEnd, Map<String, int[]> annotations) {
+
+    /**
+     * Returns {@link #source} with {@code type} written in place of the declared type and of the
+     * annotations whose simple name is in {@code nullableNames}, as a reader applies {@code declare
+     * <name> as <type>}.
+     */
+    String withType(String type, Set<String> nullableNames) {
+      StringBuilder rewritten = new StringBuilder(source);
+      rewritten.replace(typeStart, typeEnd, type);
+      List<int[]> removed =
+          annotations.entrySet().stream()
+              .filter(annotation -> nullableNames.contains(annotation.getKey()))
+              .map(Map.Entry::getValue)
+              .sorted((a, b) -> Integer.compare(b[0], a[0]))
+              .toList();
+      for (int[] span : removed) {
+        int end = span[1];
+        while (end < rewritten.length() && rewritten.charAt(end) == ' ') {
+          end++;
+        }
+        rewritten.delete(span[0], end);
+      }
+      return rewritten.toString();
+    }
+  }
+
+  /** Returns the one declaration of a variable named {@code name} in {@code source}. */
   @SuppressWarnings("removal") // the replacements are missing from the JDKs the tests run on
-  private static String withDeclaredType(
-      String source, String name, String type, Set<String> nullableNames) {
+  private static Declaration declaration(String source, String name) {
     JavaFileObject file =
         new javax.tools.SimpleJavaFileObject(
             java.net.URI.create("string:///Test.java"), JavaFileObject.Kind.SOURCE) {
@@ -495,31 +549,30 @@ public class FixRoundTripTests {
           return super.visitVariable(variable, null);
         }
       }.scan(unit, null);
-      VariableTree declaration = found[0];
-      assertWithMessage("declaration of %s in\n%s", name, source).that(declaration).isNotNull();
-      Tree typeTree = declaration.getType();
-      int start = (int) positions.getStartPosition(unit, typeTree);
-      int end = (int) positions.getEndPosition(unit, typeTree);
-      StringBuilder rewritten = new StringBuilder(source);
-      rewritten.replace(start, end, type);
-      List<? extends AnnotationTree> annotations = declaration.getModifiers().getAnnotations();
-      for (int i = annotations.size() - 1; i >= 0; i--) {
-        AnnotationTree annotation = annotations.get(i);
+      VariableTree variable = found[0];
+      assertWithMessage("declaration of %s in\n%s", name, source).that(variable).isNotNull();
+      Tree typeTree = variable.getType();
+      Map<String, int[]> annotations = new java.util.HashMap<>();
+      for (AnnotationTree annotation : variable.getModifiers().getAnnotations()) {
         Tree annotationType = annotation.getAnnotationType();
         String simpleName =
             annotationType instanceof MemberSelectTree select
                 ? select.getIdentifier().toString()
                 : ((IdentifierTree) annotationType).getName().toString();
-        if (nullableNames.contains(simpleName)) {
-          int annotationStart = (int) positions.getStartPosition(unit, annotation);
-          int annotationEnd = (int) positions.getEndPosition(unit, annotation);
-          while (annotationEnd < rewritten.length() && rewritten.charAt(annotationEnd) == ' ') {
-            annotationEnd++;
-          }
-          rewritten.delete(annotationStart, annotationEnd);
-        }
+        annotations.put(
+            simpleName,
+            new int[] {
+              (int) positions.getStartPosition(unit, annotation),
+              (int) positions.getEndPosition(unit, annotation)
+            });
       }
-      return rewritten.toString();
+      int typeStart = (int) positions.getStartPosition(unit, typeTree);
+      return new Declaration(
+          source,
+          unit.getLineMap().getLineNumber(positions.getStartPosition(unit, variable)),
+          typeStart,
+          (int) positions.getEndPosition(unit, typeTree),
+          annotations);
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }

@@ -1019,6 +1019,36 @@ public final class GenericsChecks {
     }
   }
 
+  /**
+   * Whether the check of {@link #checkTypeParameterNullnessForAssignability} accepts {@code value}
+   * assigned to a local variable of type {@code localType}, for a type other than the local's
+   * declared one.
+   *
+   * @param localType the type to check the value against
+   * @param value the path to the initializer of the local or the right-hand side of an assignment
+   *     to it
+   * @param state the visitor state
+   * @return {@code null} where the type of {@code value} cannot be computed without changing what
+   *     the check later computes for it: a lambda, a method reference, or a conditional expression,
+   *     which take their types from the target; a generic call or diamond whose inference the check
+   *     has not yet run, since running it against {@code localType} would cache the result for the
+   *     declared type's check; and a value whose type is raw
+   */
+  @Nullable Boolean acceptsValueOfLocal(Type localType, TreePath value, VisitorState state) {
+    ExpressionTree expression = ASTHelpers.stripParentheses((ExpressionTree) value.getLeaf());
+    if (expression instanceof LambdaExpressionTree
+        || expression instanceof MemberReferenceTree
+        || expression instanceof ConditionalExpressionTree
+        || (isCallNeedingInference(expression)
+            && !inferredTypeVarNullabilityForGenericCalls.containsKey(expression))) {
+      return null;
+    }
+    Type valueType =
+        getTypeForRhsOfAssignment(
+            (ExpressionTree) value.getLeaf(), value, localType, true, state, false);
+    return valueType == null ? null : subtypeParameterNullability(localType, valueType, state);
+  }
+
   private static boolean isAssignmentToLocalVariable(Tree tree) {
     return isAssignmentToKind(tree, ElementKind.LOCAL_VARIABLE)
         || isAssignmentToKind(tree, ElementKind.RESOURCE_VARIABLE);

@@ -22,27 +22,25 @@ public class MismatchMessageWorkTests {
     List<String> walks =
         walksWhileCompiling(
             """
+            import java.util.ArrayList;
             import java.util.Collection;
             import java.util.List;
             import org.jspecify.annotations.NullMarked;
             @NullMarked
             class Test {
               static void take(Collection<? extends Object> c) {}
-              static List<?> make() {
-                throw new RuntimeException();
-              }
               void assignment() {
-                List<?> l = make();
-                // BUG: Diagnostic contains: possible fix: declare l as List<? extends Object>
+                List<?> l = new ArrayList<String>();
+                // BUG: Diagnostic contains: declare l as List<? extends Object>
                 Collection<? extends Object> c = l;
               }
               void argument() {
-                List<?> l = make();
+                List<?> l = new ArrayList<String>();
                 // BUG: Diagnostic contains: possible fix: declare l as List<? extends Object>
                 take(l);
               }
               Collection<? extends Object> returned() {
-                List<?> l = make();
+                List<?> l = new ArrayList<String>();
                 // BUG: Diagnostic contains: possible fix: declare l as List<? extends Object>
                 return l;
               }

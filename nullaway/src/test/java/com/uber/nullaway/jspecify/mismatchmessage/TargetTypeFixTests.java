@@ -8,7 +8,7 @@ import org.junit.Test;
  * type with the nullness of the source. It appears where the diagnostic points at the declaration
  * that writes the target type, a local variable declaration, and not at a call, an assignment, or a
  * return, whose target type is written somewhere else. It is also withheld where printing it would
- * drop a type-use annotation. {@link FixTests} checks the edit the fix makes.
+ * drop a type-use annotation. The fix carries no Error Prone edit, which {@link FixTests} checks.
  */
 public class TargetTypeFixTests extends MismatchMessageTestBase {
 
@@ -27,8 +27,7 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
         Map.of(
             "DECLARATION",
             MAP_VALUES_MESSAGE
-                + "    possible fix: declare declared as Map<? extends Object, @Nullable String>\n"
-                + "  Did you mean 'Map<? extends Object, @Nullable String> declared = m;'?\n",
+                + "    possible fix: declare declared as Map<? extends Object, @Nullable String>\n",
             "CALL",
             MAP_VALUES_MESSAGE,
             "ASSIGNMENT",
@@ -62,6 +61,81 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
   }
 
   @Test
+  public void aMismatchFixableOnEitherSideListsBothFixesUnlessAValueOfTheSourceRejectsItsFix() {
+    assertMessages(
+        Map.of(
+            "BOTH",
+            """
+            incompatible nullability in type argument for E of Collection -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                source: List<?>
+                             ^
+                target: Collection<? extends Object>
+                                             ^^^^^^
+                note: the unbounded wildcard ? in List<?> has the upper bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
+                possible fixes:
+                  if list never holds null: declare list as List<? extends Object>
+                  if it may: declare c as Collection<? extends @Nullable Object>
+              Did you mean 'List<? extends Object> list = new ArrayList<String>();'?
+            """,
+            "BOTH_WITHOUT_EDIT",
+            """
+            incompatible nullability in type argument for E of Collection -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                source: List<?>
+                             ^
+                target: Collection<? extends Object>
+                                             ^^^^^^
+                note: the unbounded wildcard ? in List<?> has the upper bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
+                possible fixes:
+                  if list never holds null: declare list as List<? extends Object>
+                  if it may: declare c as Collection<? extends @Nullable Object>
+            """,
+            "TARGET_ONLY",
+            """
+            incompatible nullability in type argument for E of Collection -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                source: List<?>
+                             ^
+                target: Collection<? extends Object>
+                                             ^^^^^^
+                note: the unbounded wildcard ? in List<?> has the upper bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
+                possible fix: declare c as Collection<? extends @Nullable Object>
+            """),
+        """
+        static List<?> make() {
+          throw new RuntimeException();
+        }
+        void valuesAcceptTheSourceFix() {
+          List<?> list = new ArrayList<String>();
+          // BUG: Diagnostic matches: BOTH
+          Collection<? extends Object> c = list;
+          c.hashCode();
+        }
+        void aValueOfUnknownTypeKeepsTheSourceFixWithoutItsEdit(boolean flag, List raw) {
+          List<?> list = flag ? new ArrayList<String>() : new ArrayList<Integer>();
+          // BUG: Diagnostic matches: BOTH_WITHOUT_EDIT
+          Collection<? extends Object> c = list;
+          c.hashCode();
+          List<?> fromRaw = raw;
+          // BUG: Diagnostic contains: if fromRaw never holds null: declare fromRaw as List<? extends Object>
+          Collection<? extends Object> d = fromRaw;
+          d.hashCode();
+        }
+        void aLoopVariableKeepsTheSourceFixWithoutItsEdit(List<List<?>> lists) {
+          for (List<?> list : lists) {
+            // BUG: Diagnostic matches: BOTH_WITHOUT_EDIT
+            Collection<? extends Object> c = list;
+            c.hashCode();
+          }
+        }
+        void initializerRejectsTheSourceFix() {
+          List<?> list = make();
+          // BUG: Diagnostic matches: TARGET_ONLY
+          Collection<? extends Object> c = list;
+          c.hashCode();
+        }
+        """);
+  }
+
+  @Test
   public void theFixIsTheDeclaredTypeNotAnInstantiatedSupertype() {
     assertMessage(
         """
@@ -71,7 +145,6 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
             target: List<String>
                          ^^^^^^
             possible fix: declare l as List<@Nullable String>
-          Did you mean 'List<@Nullable String> l = s;'?
         """,
         """
         static class Sub<T extends @Nullable Object> extends ArrayList<T> {}
@@ -95,9 +168,9 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
                 target: Collection<? extends Object>
                                              ^^^^^^
                 note: the unbounded wildcard ? in List<?> has the upper bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
-                possible fix: declare list as List<? extends Object>
-                possible fix: declare c as Collection<? extends @Nullable Object>
-              Did you mean 'Collection<? extends @Nullable Object> c = list;'?
+                possible fixes:
+                  if list never holds null: declare list as List<? extends Object>
+                  if it may: declare c as Collection<? extends @Nullable Object>
             """,
             "ARRAY_ELEMENT",
             """
@@ -107,7 +180,6 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
                 target: List<String> []
                              ^^^^^^
                 possible fix: declare d as List<@Nullable String> []
-              Did you mean 'List<@Nullable String> [] d = src;'?
             """,
             "ENCLOSING_TYPE",
             """
@@ -117,7 +189,6 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
                 target: Outer<String>.Inner
                               ^^^^^^
                 possible fix: declare d as Outer<@Nullable String>.Inner
-              Did you mean 'Outer<@Nullable String>.Inner d = src;'?
             """,
             "WILDCARD_LOWER_BOUND",
             """
@@ -127,7 +198,6 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
                 target: List<? super List<String>>
                                           ^^^^^^
                 possible fix: declare l as List<? super List<@Nullable String>>
-              Did you mean 'List<? super List<@Nullable String>> l = lower();'?
             """),
         """
         static class Outer<T extends @Nullable Object> {
@@ -173,7 +243,6 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
                 target: Map<String, String>
                                     ^^^^^^
                 possible fix: declare plain as Map<String, @Nullable String>
-              Did you mean 'Map<String, @Nullable String> plain = m;'?
             """,
             "TAINTED",
             """
@@ -199,7 +268,6 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
                 target: Map<T, String>
                                ^^^^^^
                 possible fix: declare d as Map<T, @Nullable String>
-              Did you mean 'Map<T, @Nullable String> d = m;'?
             """),
         """
         @java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE_USE)

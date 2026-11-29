@@ -5,14 +5,20 @@ import com.google.common.collect.Sets;
 import com.google.errorprone.util.ASTHelpers;
 import com.sun.source.tree.AnnotatedTypeTree;
 import com.sun.source.tree.ArrayTypeTree;
+import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.CompilationUnitTree;
+import com.sun.source.tree.EnhancedForLoopTree;
+import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
 import com.sun.tools.javac.code.Symbol;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -27,8 +33,9 @@ import org.jspecify.annotations.Nullable;
  * declaration it holds; later lookups in the same unit read the index, so a unit with many
  * diagnostics is walked once rather than once per diagnostic. The same walk notes the declarations
  * that share their type tree with another variable, as each variable of {@code List<?> a, b;} does,
- * or its element type, as {@code a} and {@code b} of {@code List<?> a, b[];} do. {@link #clear}
- * drops the index, which otherwise keeps the trees of the unit alive.
+ * or its element type, as {@code a} and {@code b} of {@code List<?> a, b[];} do, and records the
+ * values assigned to each local: its initializer and the right-hand side of each {@code l = expr}.
+ * {@link #clear} drops the index, which otherwise keeps the trees of the unit alive.
  */
 final class LocalVariableDeclarations {
 
@@ -48,6 +55,15 @@ final class LocalVariableDeclarations {
 
   /** The declarations of the indexed unit whose element type tree another variable also has. */
   private final Set<VariableTree> sharingTypeTree = Sets.newIdentityHashSet();
+
+  /**
+   * The paths to the initializer of each local of the indexed unit and to the right-hand side of
+   * each simple assignment to it, in source order. A local with neither has no entry.
+   */
+  private final Map<Symbol, List<TreePath>> assignedValues = new HashMap<>();
+
+  /** The variables of the enhanced {@code for} loops of the indexed unit. */
+  private final Set<Symbol> loopVariables = new HashSet<>();
 
   /**
    * Returns the path to the declaration of {@code variable} in {@code compilationUnit}, or {@code
@@ -72,6 +88,52 @@ final class LocalVariableDeclarations {
   }
 
   /**
+   * Returns the paths to the values assigned to {@code variable}, a local variable of the
+   * compilation unit last passed to {@link #find}: its initializer and the right-hand side of each
+   * simple assignment to it, in source order. Returns {@code null} for the variable of an enhanced
+   * {@code for} loop, which takes each element of the loop's expression without a tree of its own.
+   *
+   * <p>Each path is rebuilt on {@code site}, a path into the same compilation unit, from the
+   * deepest tree the two share, so that a path into the method {@code site} is in shares its
+   * enclosing paths with {@code site}. A dataflow run keyed on the path to that method is then
+   * reused rather than repeated.
+   */
+  @Nullable List<TreePath> assignedValues(Symbol.VarSymbol variable, TreePath site) {
+    if (loopVariables.contains(variable)) {
+      return null;
+    }
+    List<TreePath> recorded = assignedValues.getOrDefault(variable, List.of());
+    IdentityHashMap<Tree, TreePath> siteAncestors = new IdentityHashMap<>();
+    for (TreePath path = site; path != null; path = path.getParentPath()) {
+      siteAncestors.put(path.getLeaf(), path);
+    }
+    List<TreePath> rebuilt = new ArrayList<>(recorded.size());
+    for (TreePath value : recorded) {
+      rebuilt.add(rebuild(value, siteAncestors));
+    }
+    return rebuilt;
+  }
+
+  /**
+   * Returns a path with the leaves of {@code path} whose enclosing paths, from the deepest tree
+   * {@code path} shares with {@code siteAncestors}, are those of {@code siteAncestors}. Both paths
+   * start at the same compilation unit, so they share at least its tree.
+   */
+  private static TreePath rebuild(TreePath path, IdentityHashMap<Tree, TreePath> siteAncestors) {
+    List<Tree> below = new ArrayList<>();
+    TreePath shared = path;
+    while (!siteAncestors.containsKey(shared.getLeaf())) {
+      below.add(shared.getLeaf());
+      shared = shared.getParentPath();
+    }
+    TreePath result = siteAncestors.get(shared.getLeaf());
+    for (int i = below.size() - 1; i >= 0; i--) {
+      result = new TreePath(result, below.get(i));
+    }
+    return result;
+  }
+
+  /**
    * Returns {@code typeTree} without the array and annotation trees around its element type. javac
    * gives each variable of one declaration the same element type tree and wraps it in an array tree
    * of its own for brackets written after the name.
@@ -93,6 +155,8 @@ final class LocalVariableDeclarations {
     paths.clear();
     firstByTypeTree.clear();
     sharingTypeTree.clear();
+    assignedValues.clear();
+    loopVariables.clear();
   }
 
   private void index(CompilationUnitTree compilationUnit) {
@@ -116,8 +180,32 @@ final class LocalVariableDeclarations {
               sharingTypeTree.add(variable);
             }
           }
+          ExpressionTree initializer = variable.getInitializer();
+          if (initializer != null) {
+            recordValue(symbol, initializer);
+          }
+          // a loop body cannot be a declaration, so a declaration under the loop is its variable
+          if (getCurrentPath().getParentPath().getLeaf() instanceof EnhancedForLoopTree) {
+            loopVariables.add(symbol);
+          }
         }
         return super.visitVariable(variable, null);
+      }
+
+      @Override
+      public @Nullable Void visitAssignment(AssignmentTree assignment, @Nullable Void unused) {
+        Symbol symbol = ASTHelpers.getSymbol(assignment.getVariable());
+        if (symbol != null && symbol.getKind() == ElementKind.LOCAL_VARIABLE) {
+          recordValue(symbol, assignment.getExpression());
+        }
+        return super.visitAssignment(assignment, null);
+      }
+
+      // records the path to value, a child of the current tree, assigned to local
+      private void recordValue(Symbol local, ExpressionTree value) {
+        assignedValues
+            .computeIfAbsent(local, unused -> new ArrayList<>())
+            .add(new TreePath(getCurrentPath(), value));
       }
     }.scan(compilationUnit, null);
   }
