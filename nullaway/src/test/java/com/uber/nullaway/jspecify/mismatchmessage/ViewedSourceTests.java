@@ -63,7 +63,7 @@ public class ViewedSourceTests extends MismatchMessageTestBase {
                         ^^^^^^^^^^^^
             target: Base<? extends Object>
                                    ^^^^^^
-            note: the wildcard in the source is the type argument for T of Sub
+            note: capture of ? is the captured type argument for T of Sub, whose upper bound is @Nullable Object (JLS 5.1.10)
         """,
         """
         static class Base<T extends @Nullable Object> {}

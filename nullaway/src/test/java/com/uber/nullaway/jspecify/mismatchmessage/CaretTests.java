@@ -127,12 +127,12 @@ public class CaretTests extends MismatchMessageTestBase {
             1. path: type argument for K of Map -> upper bound of wildcard
                source: @Nullable Object
                target: Object
-               note: the wildcard in the source is the type argument for E of List
+               note: capture of ? is a captured wildcard whose upper bound is @Nullable Object (JLS 5.1.10)
          \s
             2. path: type argument for V of Map -> upper bound of wildcard
                source: @Nullable Object
                target: Object
-               note: the wildcard in the source is the type argument for E of List
+               note: capture of ? is a captured wildcard whose upper bound is @Nullable Object (JLS 5.1.10)
         """,
         """
         static <T extends @Nullable Object> Map<T, T> duplicate(List<T> x) {
