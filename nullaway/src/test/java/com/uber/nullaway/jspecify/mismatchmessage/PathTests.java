@@ -259,7 +259,6 @@ public class PathTests extends MismatchMessageTestBase {
             target: List<String>
                          ^^^^^^
             possible fix: declare l as List<@Nullable String>
-          Did you mean 'List<@Nullable String> l = wl.get(0);'?
         """,
         """
         void test(List<? extends List<@Nullable String>> wl) {

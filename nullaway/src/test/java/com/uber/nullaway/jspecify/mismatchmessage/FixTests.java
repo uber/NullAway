@@ -12,10 +12,12 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 /**
- * A {@code possible fix:} line comes with an Error Prone fix that rewrites the type the named
- * declaration writes, where that declaration is a local variable of the compilation unit being
- * analyzed, other than a pattern or resource variable, writes its type out before the name, and
- * declares no other variable, and the run does not suggest suppressions.
+ * A {@code possible fix:} line that rewrites the source comes with an Error Prone fix that rewrites
+ * the type the named declaration writes, where that declaration is a local variable of the
+ * compilation unit being analyzed, other than a pattern, resource, or enhanced {@code for}
+ * variable, writes its type out before the name, declares no other variable, and gets only values
+ * the check accepts against the rewritten type, and the run does not suggest suppressions. A fix of
+ * the target type gets no edit.
  */
 public class FixTests {
 
@@ -47,14 +49,11 @@ public class FixTests {
               static List<@Nullable String> get() {
                 throw new RuntimeException();
               }
-              static List<?> make() {
-                throw new RuntimeException();
-              }
               void assignment() {
                 List<String> l = get();
               }
               Collection<Object> argument() {
-                List<?> list = make();
+                List<?> list = new ArrayList<String>();
                 List<Object> result = new ArrayList<>();
                 result.addAll(list);
                 return result;
@@ -74,16 +73,13 @@ public class FixTests {
               static List<@Nullable String> get() {
                 throw new RuntimeException();
               }
-              static List<?> make() {
-                throw new RuntimeException();
-              }
               void assignment() {
                 @SuppressWarnings("NullAway")
                 List<String> l = get();
               }
               @SuppressWarnings("NullAway")
               Collection<Object> argument() {
-                List<?> list = make();
+                List<?> list = new ArrayList<String>();
                 List<Object> result = new ArrayList<>();
                 result.addAll(list);
                 return result;
@@ -99,6 +95,7 @@ public class FixTests {
         .addInputLines(
             "Test.java",
             """
+            import java.util.ArrayList;
             import java.util.Collection;
             import java.util.HashMap;
             import java.util.List;
@@ -147,7 +144,7 @@ public class FixTests {
                 }
               }
               void local() {
-                List<?> l = make();
+                List<?> l = new ArrayList<String>();
                 take(l);
               }
             }
@@ -155,6 +152,7 @@ public class FixTests {
         .addOutputLines(
             "Test.java",
             """
+            import java.util.ArrayList;
             import java.util.Collection;
             import java.util.HashMap;
             import java.util.List;
@@ -203,7 +201,7 @@ public class FixTests {
                 }
               }
               void local() {
-                List<? extends Object> l = make();
+                List<? extends Object> l = new ArrayList<String>();
                 take(l);
               }
             }
@@ -212,46 +210,208 @@ public class FixTests {
   }
 
   @Test
-  public void theTargetTypeFixImportsTheNullableAnnotationItAdds() throws IOException {
+  public void theSourceFixEditIsAttachedOnlyWhereEveryValueAssignedToTheLocalAcceptsIt()
+      throws IOException {
     makeHelper()
-        .addInputLines(
-            "Lib.java",
-            """
-            import java.util.List;
-            import org.jspecify.annotations.NullMarked;
-            import org.jspecify.annotations.Nullable;
-            @NullMarked
-            class Lib {
-              static List<@Nullable String> get() {
-                throw new RuntimeException();
-              }
-            }
-            """)
-        .expectUnchanged()
         .addInputLines(
             "Test.java",
             """
+            import java.util.ArrayList;
+            import java.util.Collection;
             import java.util.List;
+            import java.util.function.Supplier;
             import org.jspecify.annotations.NullMarked;
             @NullMarked
             class Test {
-              void test() {
-                List<String> l = Lib.get();
-                l.hashCode();
+              static void take(Collection<? extends Object> c) {}
+              static void takeSupplier(Supplier<? extends Object> s) {}
+              static List<?> make() {
+                throw new RuntimeException();
+              }
+              static String name() {
+                return "a";
+              }
+              void initializerRejects() {
+                List<?> l = make();
+                take(l);
+              }
+              void initializerAccepts() {
+                List<?> l = new ArrayList<String>();
+                take(l);
+              }
+              void reassignmentRejects() {
+                List<?> l = new ArrayList<String>();
+                take(l);
+                l = make();
+              }
+              void reassignmentAccepts() {
+                List<?> l = new ArrayList<String>();
+                take(l);
+                l = new ArrayList<Integer>();
+              }
+              void nullInitializer() {
+                List<?> l = null;
+                l = new ArrayList<String>();
+                take(l);
+              }
+              void inferredCallBeforeTheReport() {
+                List<?> l = List.of("a");
+                take(l);
+              }
+              void inferredCallAfterTheReport() {
+                List<?> l = new ArrayList<String>();
+                take(l);
+                l = List.of("a");
+              }
+              void conditional(boolean b, List<String> x, List<String> y) {
+                List<?> l = b ? x : y;
+                take(l);
+              }
+              void lambda() {
+                Supplier<?> s = () -> "a";
+                takeSupplier(s);
+              }
+              void methodReference() {
+                Supplier<?> s = Test::name;
+                takeSupplier(s);
+              }
+              void loopVariable(List<List<String>> lists) {
+                for (List<?> l : lists) {
+                  take(l);
+                }
               }
             }
             """)
         .addOutputLines(
             "Test.java",
             """
+            import java.util.ArrayList;
+            import java.util.Collection;
             import java.util.List;
+            import java.util.function.Supplier;
+            import org.jspecify.annotations.NullMarked;
+            @NullMarked
+            class Test {
+              static void take(Collection<? extends Object> c) {}
+              static void takeSupplier(Supplier<? extends Object> s) {}
+              static List<?> make() {
+                throw new RuntimeException();
+              }
+              static String name() {
+                return "a";
+              }
+              void initializerRejects() {
+                List<?> l = make();
+                take(l);
+              }
+              void initializerAccepts() {
+                List<? extends Object> l = new ArrayList<String>();
+                take(l);
+              }
+              void reassignmentRejects() {
+                List<?> l = new ArrayList<String>();
+                take(l);
+                l = make();
+              }
+              void reassignmentAccepts() {
+                List<? extends Object> l = new ArrayList<String>();
+                take(l);
+                l = new ArrayList<Integer>();
+              }
+              void nullInitializer() {
+                List<? extends Object> l = null;
+                l = new ArrayList<String>();
+                take(l);
+              }
+              void inferredCallBeforeTheReport() {
+                List<? extends Object> l = List.of("a");
+                take(l);
+              }
+              void inferredCallAfterTheReport() {
+                List<?> l = new ArrayList<String>();
+                take(l);
+                l = List.of("a");
+              }
+              void conditional(boolean b, List<String> x, List<String> y) {
+                List<?> l = b ? x : y;
+                take(l);
+              }
+              void lambda() {
+                Supplier<?> s = () -> "a";
+                takeSupplier(s);
+              }
+              void methodReference() {
+                Supplier<?> s = Test::name;
+                takeSupplier(s);
+              }
+              void loopVariable(List<List<String>> lists) {
+                for (List<?> l : lists) {
+                  take(l);
+                }
+              }
+            }
+            """)
+        .doTest();
+  }
+
+  @Test
+  public void theTargetTypeFixCarriesNoEdit() throws IOException {
+    makeHelper()
+        .addInputLines(
+            "Test.java",
+            """
+            import java.util.ArrayList;
+            import java.util.Collection;
+            import java.util.List;
+            import java.util.Map;
             import org.jspecify.annotations.NullMarked;
             import org.jspecify.annotations.Nullable;
             @NullMarked
             class Test {
-              void test() {
-                List<@Nullable String> l = Lib.get();
+              static void take(Collection<? extends Object> c) {}
+              static List<@Nullable String> get() {
+                throw new RuntimeException();
+              }
+              Map<? extends Object, String> targetReadByAReturn(Map<? extends String, @Nullable String> m) {
+                Map<? extends Object, String> declared = m;
+                return declared;
+              }
+              void targetNotReadAsASource() {
+                List<String> l = get();
                 l.hashCode();
+              }
+              void sourceFix() {
+                List<?> l = new ArrayList<String>();
+                take(l);
+              }
+            }
+            """)
+        .addOutputLines(
+            "Test.java",
+            """
+            import java.util.ArrayList;
+            import java.util.Collection;
+            import java.util.List;
+            import java.util.Map;
+            import org.jspecify.annotations.NullMarked;
+            import org.jspecify.annotations.Nullable;
+            @NullMarked
+            class Test {
+              static void take(Collection<? extends Object> c) {}
+              static List<@Nullable String> get() {
+                throw new RuntimeException();
+              }
+              Map<? extends Object, String> targetReadByAReturn(Map<? extends String, @Nullable String> m) {
+                Map<? extends Object, String> declared = m;
+                return declared;
+              }
+              void targetNotReadAsASource() {
+                List<String> l = get();
+                l.hashCode();
+              }
+              void sourceFix() {
+                List<? extends Object> l = new ArrayList<String>();
+                take(l);
               }
             }
             """)
@@ -284,10 +444,10 @@ public class FixTests {
               static void takeInners(Test.Inner<? extends Object>[] i) {}
               static void takeOuterInner(Outer<@Nullable String>.Inner<? extends Object> i) {}
               static void takeArray(@Nullable List<? extends Object> @Nullable [] a) {}
-              static @Nullable List<?> list() {
+              static @Nullable List<String> list() {
                 throw new RuntimeException();
               }
-              static @Nullable Map<?, @Nullable String> map() {
+              static @Nullable Map<String, @Nullable String> map() {
                 throw new RuntimeException();
               }
               void modifier() {
@@ -357,10 +517,10 @@ public class FixTests {
               static void takeInners(Test.Inner<? extends Object>[] i) {}
               static void takeOuterInner(Outer<@Nullable String>.Inner<? extends Object> i) {}
               static void takeArray(@Nullable List<? extends Object> @Nullable [] a) {}
-              static @Nullable List<?> list() {
+              static @Nullable List<String> list() {
                 throw new RuntimeException();
               }
-              static @Nullable Map<?, @Nullable String> map() {
+              static @Nullable Map<String, @Nullable String> map() {
                 throw new RuntimeException();
               }
               void modifier() {
@@ -406,72 +566,6 @@ public class FixTests {
               void modifierAndAnnotatedDimension(List<String> @Nullable [] init) {
                 @Nullable List<? extends Object> @Nullable [] x = init;
                 takeArray(x);
-              }
-            }
-            """)
-        .doTest();
-  }
-
-  @Test
-  public void theTargetTypeFixWritesAnImplicitBoundAndAnInnerClassAsJava() throws IOException {
-    makeHelper()
-        .addInputLines(
-            "Outer.java",
-            """
-            import org.jspecify.annotations.NullMarked;
-            import org.jspecify.annotations.Nullable;
-            @NullMarked
-            class Outer<T extends @Nullable Object> {
-              class Inner {}
-            }
-            """)
-        .expectUnchanged()
-        .addInputLines(
-            "Test.java",
-            """
-            import java.util.Collection;
-            import java.util.List;
-            import org.jspecify.annotations.NullMarked;
-            @NullMarked
-            class Test {
-              static List<?> list() {
-                throw new RuntimeException();
-              }
-              static Outer<@org.jspecify.annotations.Nullable String>.Inner inner() {
-                throw new RuntimeException();
-              }
-              void implicitBound(List<?> list) {
-                Collection<? extends Object> c = list;
-                c.hashCode();
-              }
-              void innerClass() {
-                Outer<String>.Inner d = inner();
-                d.hashCode();
-              }
-            }
-            """)
-        .addOutputLines(
-            "Test.java",
-            """
-            import java.util.Collection;
-            import java.util.List;
-            import org.jspecify.annotations.NullMarked;
-            import org.jspecify.annotations.Nullable;
-            @NullMarked
-            class Test {
-              static List<?> list() {
-                throw new RuntimeException();
-              }
-              static Outer<@org.jspecify.annotations.Nullable String>.Inner inner() {
-                throw new RuntimeException();
-              }
-              void implicitBound(List<?> list) {
-                Collection<? extends @Nullable Object> c = list;
-                c.hashCode();
-              }
-              void innerClass() {
-                Outer<@Nullable String>.Inner d = inner();
-                d.hashCode();
               }
             }
             """)
@@ -539,50 +633,42 @@ public class FixTests {
   public void theFixPutsTheAnnotationBeforeTheLastSegmentOfAQualifiedName() throws IOException {
     makeHelper()
         .addInputLines(
-            "Lib.java",
-            """
-            import java.util.List;
-            import java.util.Map;
-            import org.jspecify.annotations.NullMarked;
-            import org.jspecify.annotations.Nullable;
-            @NullMarked
-            class Lib {
-              static List<Map.@Nullable Entry<String, String>> entries() {
-                throw new RuntimeException();
-              }
-              static java.util.List<java.util.@Nullable List<String>> lists() {
-                throw new RuntimeException();
-              }
-            }
-            """)
-        .expectUnchanged()
-        .addInputLines(
             "Test.java",
             """
+            import java.util.HashMap;
             import java.util.Map;
             import org.jspecify.annotations.NullMarked;
             import org.jspecify.annotations.Nullable;
             @NullMarked
             class Test {
               static class List<T> {}
+              static void takeEntries(Map<? extends Object, Map.@Nullable Entry<String, String>> m) {}
+              static void takeLists(Map<? extends Object, java.util.@Nullable List<String>> m) {}
               void test() {
-                java.util.List<Map.Entry<String, String>> nested = Lib.entries();
-                java.util.List<java.util.List<String>> clashing = Lib.lists();
+                Map<?, Map.@Nullable Entry<String, String>> nested = new HashMap<String, Map.@Nullable Entry<String, String>>();
+                takeEntries(nested);
+                Map<?, java.util.@Nullable List<String>> clashing = new HashMap<String, java.util.@Nullable List<String>>();
+                takeLists(clashing);
               }
             }
             """)
         .addOutputLines(
             "Test.java",
             """
+            import java.util.HashMap;
             import java.util.Map;
             import org.jspecify.annotations.NullMarked;
             import org.jspecify.annotations.Nullable;
             @NullMarked
             class Test {
               static class List<T> {}
+              static void takeEntries(Map<? extends Object, Map.@Nullable Entry<String, String>> m) {}
+              static void takeLists(Map<? extends Object, java.util.@Nullable List<String>> m) {}
               void test() {
-                java.util.List<Map.@Nullable Entry<String, String>> nested = Lib.entries();
-                java.util.List<java.util.@Nullable List<String>> clashing = Lib.lists();
+                Map<? extends Object, Map.@Nullable Entry<String, String>> nested = new HashMap<String, Map.@Nullable Entry<String, String>>();
+                takeEntries(nested);
+                Map<? extends Object, java.util.@Nullable List<String>> clashing = new HashMap<String, java.util.@Nullable List<String>>();
+                takeLists(clashing);
               }
             }
             """)
@@ -603,27 +689,27 @@ public class FixTests {
             class Test {
               static void take(Collection<? extends Object> c) {}
               void several() {
-                List<?> first = new ArrayList<>(), second = new ArrayList<>();
+                List<?> first = new ArrayList<String>(), second = new ArrayList<String>();
                 take(first);
                 take(second);
               }
               void loop() {
-                for (List<?> first = new ArrayList<>(), second = first; ; ) {
+                for (List<?> first = new ArrayList<String>(), second = first; ; ) {
                   take(first);
                 }
               }
               void oldStyleCase(int k) {
                 switch (k) {
                   case 1:
-                    List<?> first = new ArrayList<>(), second = new ArrayList<>();
+                    List<?> first = new ArrayList<String>(), second = new ArrayList<String>();
                     take(first);
                     break;
                   default:
                 }
               }
               void besideSeveral() {
-                List<?> first = new ArrayList<>(), second = new ArrayList<>();
-                List<?> alone = first;
+                List<?> first = new ArrayList<String>(), second = new ArrayList<String>();
+                List<?> alone = new ArrayList<String>();
                 take(alone);
               }
             }
@@ -639,27 +725,27 @@ public class FixTests {
             class Test {
               static void take(Collection<? extends Object> c) {}
               void several() {
-                List<?> first = new ArrayList<>(), second = new ArrayList<>();
+                List<?> first = new ArrayList<String>(), second = new ArrayList<String>();
                 take(first);
                 take(second);
               }
               void loop() {
-                for (List<?> first = new ArrayList<>(), second = first; ; ) {
+                for (List<?> first = new ArrayList<String>(), second = first; ; ) {
                   take(first);
                 }
               }
               void oldStyleCase(int k) {
                 switch (k) {
                   case 1:
-                    List<?> first = new ArrayList<>(), second = new ArrayList<>();
+                    List<?> first = new ArrayList<String>(), second = new ArrayList<String>();
                     take(first);
                     break;
                   default:
                 }
               }
               void besideSeveral() {
-                List<?> first = new ArrayList<>(), second = new ArrayList<>();
-                List<? extends Object> alone = first;
+                List<?> first = new ArrayList<String>(), second = new ArrayList<String>();
+                List<? extends Object> alone = new ArrayList<String>();
                 take(alone);
               }
             }
@@ -680,10 +766,10 @@ public class FixTests {
             class Test {
               static void take(List<? extends Object>[] c) {}
               static void takeOne(Collection<? extends Object> c) {}
-              static List<?>[] many() {
+              static List<String>[] many() {
                 throw new RuntimeException();
               }
-              static List<?> one() {
+              static List<String> one() {
                 throw new RuntimeException();
               }
               void bracketsAfterTheName() {

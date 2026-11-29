@@ -110,13 +110,22 @@ import org.jspecify.annotations.Nullable;
  * source variable with explicit wildcard bounds, or the target variable with {@code @Nullable}
  * added. Each candidate is checked before it is printed: it is passed to the predicate that
  * rejected the assignment, and it has to print as Java a reader could write, since a type the check
- * accepts may still print {@code capture of ?}. Where the declaration is a local variable of the
- * compilation unit being analyzed, other than a pattern or resource variable, writes its type out
- * before the name, and declares no other variable, the line comes with an Error Prone fix that
- * makes the edit, except in a run that suggests suppressions, which asks for the suppression
- * instead. A parameter or a field gets the line without the edit: its type is a contract that
- * callers, overriders, and other assignments rely on, and the check that accepts the rewrite
- * consults none of them.
+ * accepts may still print {@code capture of ?}. Where both candidates pass, the message lists them
+ * under {@code possible fixes}, the source first, each with the condition under which it is the
+ * right one.
+ *
+ * <p>The source fix of a local variable of the compilation unit being analyzed is checked once
+ * more: the rewrite makes the local's type less nullable, so the values assigned to it, its
+ * initializer and the right-hand side of each assignment to it, are the only pseudo-assignments it
+ * can break. Where the check rejects one of them against the rewritten type, the source fix is not
+ * offered. Only the source fix comes with an Error Prone fix that makes the edit, and only where
+ * the check accepts every one of those values, the local is not a pattern, resource, or enhanced
+ * {@code for} variable, and its declaration writes its type out before the name and declares no
+ * other variable. A run that suggests suppressions asks for the suppression instead. A parameter or
+ * a field gets the line without the edit: its type is a contract that callers, overriders, and
+ * other assignments rely on, and the check that accepts the rewrite consults none of them. The
+ * target fix never gets the edit, since the rewritten variable may be read as a source anywhere in
+ * its scope.
  *
  * <p>The two candidates differ in what they presume. Writing an explicit bound on a wildcard the
  * source declaration already writes is a mechanical fix of that wildcard, so it is offered wherever
@@ -260,49 +269,102 @@ final class NullabilityMismatchMessage {
           String.format(
               "%s\n  and %d more, not listed", separator, mismatches.size() - listed.size()));
     }
-    List<SuggestedFix> fixes = new ArrayList<>();
     Symbol.VarSymbol sourceVariable = sourceVariable(sourceExpression, sourceType);
-    if (sourceVariable != null) {
-      Type rewrittenSourceType = sourceTypeFix(targetType, sourceType, mismatches);
-      if (rewrittenSourceType != null) {
-        message.append(separator);
-        appendFix(message, fixes, sourceVariable, rewrittenSourceType);
-        separator = "";
+    Type rewrittenSourceType =
+        sourceVariable == null ? null : sourceTypeFix(targetType, sourceType, mismatches);
+    TreePath sourceDeclaration = null;
+    Boolean valuesAccept = null;
+    if (sourceVariable != null && rewrittenSourceType != null) {
+      // the type of a parameter or a field is a contract that callers, overriders, and other
+      // assignments rely on, and the check that accepts the rewrite consults none of them
+      sourceDeclaration =
+          checks
+              .localVariableDeclarations()
+              .find(sourceVariable, state.getPath().getCompilationUnit());
+      if (sourceDeclaration != null) {
+        valuesAccept = valuesAccept(sourceVariable, rewrittenSourceType);
+        if (Boolean.FALSE.equals(valuesAccept)) {
+          // a value the local already holds rejects the rewrite, so the fix would only move the
+          // error
+          rewrittenSourceType = null;
+        }
       }
     }
-    if (targetTypeDeclaration != null) {
-      Type rewrittenTargetType = targetTypeFix(targetType, sourceType, mismatches);
-      if (rewrittenTargetType != null) {
-        message.append(separator);
-        appendFix(message, fixes, ASTHelpers.getSymbol(targetTypeDeclaration), rewrittenTargetType);
+    Symbol.VarSymbol targetVariable =
+        targetTypeDeclaration == null ? null : ASTHelpers.getSymbol(targetTypeDeclaration);
+    Type rewrittenTargetType =
+        targetVariable == null ? null : targetTypeFix(targetType, sourceType, mismatches);
+    List<SuggestedFix> fixes = new ArrayList<>();
+    if (sourceVariable != null && rewrittenSourceType != null) {
+      message.append(separator);
+      if (targetVariable != null && rewrittenTargetType != null) {
+        message.append(
+            String.format(
+                "\n  possible fixes:\n    if %s never holds null: %s\n    if it may: %s",
+                sourceVariable.getSimpleName(),
+                declaration(sourceVariable, rewrittenSourceType),
+                declaration(targetVariable, rewrittenTargetType)));
+      } else {
+        message
+            .append("\n  possible fix: ")
+            .append(declaration(sourceVariable, rewrittenSourceType));
       }
+      if (sourceDeclaration != null && Boolean.TRUE.equals(valuesAccept)) {
+        addSourceFixEdit(fixes, sourceDeclaration, rewrittenSourceType);
+      }
+    } else if (targetVariable != null && rewrittenTargetType != null) {
+      // the target's uses as a source can be anywhere, and the check that accepts the rewrite
+      // consults none of them, so the fix gets no edit
+      message
+          .append(separator)
+          .append("\n  possible fix: ")
+          .append(declaration(targetVariable, rewrittenTargetType));
     }
     return new Report(message.toString(), fixes);
   }
 
+  /** Returns {@code declare <variable> as <type>}, the text of a fix. */
+  private String declaration(Symbol.VarSymbol variable, Type type) {
+    return String.format(
+        "declare %s as %s",
+        variable.getSimpleName(), GenericTypePrettyPrintingVisitor.printForFixLine(type, state));
+  }
+
   /**
-   * Appends the {@code possible fix:} line that declares {@code variable} with {@code type}, and
-   * adds the edit to {@code fixes} where {@code variable} is a local variable of the compilation
-   * unit being analyzed, other than a pattern or resource variable, its declaration writes its type
+   * Whether the check accepts against {@code type} every value assigned to {@code variable}, a
+   * local variable of the compilation unit being analyzed: its initializer and the right-hand side
+   * of each assignment to it. Returns {@code false} where one of them rejects {@code type}, and
+   * otherwise {@code null} where the type of one cannot be computed or {@code variable} is the
+   * variable of an enhanced {@code for} loop.
+   */
+  private @Nullable Boolean valuesAccept(Symbol.VarSymbol variable, Type type) {
+    List<TreePath> values =
+        checks.localVariableDeclarations().assignedValues(variable, state.getPath());
+    if (values == null) {
+      return null;
+    }
+    Boolean result = true;
+    for (TreePath value : values) {
+      Boolean accepted = checks.acceptsValueOfLocal(type, value, state.withPath(value));
+      if (Boolean.FALSE.equals(accepted)) {
+        return false;
+      }
+      if (accepted == null) {
+        result = null;
+      }
+    }
+    return result;
+  }
+
+  /**
+   * Adds to {@code fixes} the edit that declares the local variable at {@code declarationPath},
+   * whose values all accept {@code type}, with {@code type}, where the declaration writes its type
    * out before the name and declares no other variable, and the run does not suggest suppressions.
    */
-  private void appendFix(
-      StringBuilder message, List<SuggestedFix> fixes, Symbol.VarSymbol variable, Type type) {
-    message.append(
-        String.format(
-            "\n  possible fix: declare %s as %s",
-            variable.getSimpleName(),
-            GenericTypePrettyPrintingVisitor.printForFixLine(type, state)));
+  private void addSourceFixEdit(List<SuggestedFix> fixes, TreePath declarationPath, Type type) {
     if (config.suggestSuppressions()) {
       // the run asks for the suppression ErrorBuilder adds after these fixes, and patching
       // applies only the first fix of a diagnostic
-      return;
-    }
-    // the type of a parameter or a field is a contract that callers, overriders, and other
-    // assignments rely on, and the check that accepts the rewrite consults none of them
-    TreePath declarationPath =
-        checks.localVariableDeclarations().find(variable, state.getPath().getCompilationUnit());
-    if (declarationPath == null) {
       return;
     }
     VariableTree declaration = (VariableTree) declarationPath.getLeaf();
