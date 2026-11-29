@@ -29,16 +29,13 @@ import org.jspecify.annotations.Nullable;
 /**
  * Infers nested nullability from annotated lower and upper bounds.
  *
- * <p>Uses javac's inferred type arguments for Java type structure, but takes nullability
- * annotations from bounds. For example, if javac infers {@code T = List<String>}, a lower bound
- * {@code List<@Nullable String> <: T} supplies the nullable type argument. Supports non-raw class
- * types and arrays, including enclosing types.
+ * <p>Uses javac's instantiations for Java type structure and bounds for nullability annotations.
+ * Supports non-raw class types and arrays, including enclosing types.
  *
  * <p>Uses recorded bounds and variable-to-variable constraints only. For example, given {@code
  * List<@Nullable String> <: T <: List<U>}, it does not infer a bound on {@code U} from these two
- * bounds on {@code T}. Unsupported types (wildcards, captures, and fixed type variables), recursive
- * nested dependencies, or conflicting nested annotations leave the variable without a full
- * substitution; the caller retains its top-level nullability.
+ * bounds on {@code T}. Unsupported types, recursive nested dependencies, or conflicting nested
+ * annotations leave only top-level nullability; see {@link #resolveType} for unsupported types.
  */
 final class FullTypeBounds {
   private final Config config;
@@ -70,8 +67,7 @@ final class FullTypeBounds {
 
   /**
    * Records declared bounds and javac instantiations for a site's fresh variables. Re-registration
-   * preserves bounds and updates only supplied instantiations. The caller populates the shared
-   * variable map; instantiations supply Java types, not nullability bounds.
+   * preserves bounds and updates only supplied instantiations.
    */
   void register(
       Tree site,
@@ -90,10 +86,10 @@ final class FullTypeBounds {
   }
 
   /**
-   * Records {@code subtype} as a lower bound when {@code supertype} is an inference variable, and
-   * {@code supertype} as an upper bound when {@code subtype} is an inference variable. Annotated
-   * variable uses still contribute nested bounds; top-level nullability propagation in {@link
-   * ConstraintSolverImpl} handles their explicit qualifiers.
+   * Records {@code subtype} as a lower bound of an inference-variable {@code supertype}, and {@code
+   * supertype} as an upper bound of an inference-variable {@code subtype}. Explicit qualifiers on
+   * variable uses affect top-level nullability propagation in {@link ConstraintSolverImpl}, not the
+   * nested bounds recorded here.
    */
   void addConstraint(Type subtype, Type supertype) {
     InferenceVariable sub = variable(subtype);
@@ -107,9 +103,8 @@ final class FullTypeBounds {
   }
 
   /**
-   * Resolves full substitutions, caching successful results for this solve. Failures are not cached
-   * because recursion cutoffs depend on the active path. Omits unresolved variables; the caller
-   * retains their separately inferred top-level nullability.
+   * Returns full substitutions for resolved variables, omitting the rest. Caches successes for this
+   * solve, but not failures, since recursion cutoffs depend on the active path.
    */
   Map<InferenceVariable, Type> solve(Map<InferenceVariable, Nullness> nullability) {
     Map<InferenceVariable, Type> result = new LinkedHashMap<>();
@@ -120,13 +115,13 @@ final class FullTypeBounds {
   }
 
   /**
-   * Builds a candidate from lower bounds, or from upper bounds when no lower bounds exist.
-   * Covariant array components can combine nullability; invariant positions must agree. Checks
-   * nested annotations against upper and declared bounds, returning null to retain only top-level
-   * nullability if a type is unsupported or incompatible. For example, lower bounds {@code
-   * String[]} and {@code @Nullable String[]} join to {@code @Nullable String[]}; the same upper
-   * bounds meet at {@code String[]}. Lower bounds {@code List<String>} and {@code List<@Nullable
-   * String>} disagree in an invariant position and leave only top-level nullability available.
+   * Builds a candidate from lower bounds (or upper bounds if none), then checks upper and declared
+   * bounds. Returns null if javac's instantiation is missing, a dependency is recursive, or a bound
+   * is unsupported or incompatible.
+   *
+   * <p>Lower bounds {@code String[]} and {@code @Nullable String[]} join to {@code @Nullable
+   * String[]}; the same upper bounds meet at {@code String[]}. Lower bounds {@code List<String>}
+   * and {@code List<@Nullable String>} conflict in an invariant position, yielding null.
    */
   private @Nullable Type resolve(
       InferenceVariable variable,
@@ -216,7 +211,7 @@ final class FullTypeBounds {
     }
   }
 
-  /** Materializes each bound once so candidate construction and validation share the same types. */
+  /** Resolves bounds once for construction and validation; returns null if any cannot resolve. */
   private @Nullable List<Type> resolveBounds(
       List<Type> inputs,
       Map<InferenceVariable, Nullness> nullability,
@@ -234,9 +229,8 @@ final class FullTypeBounds {
   }
 
   /**
-   * Collects bounds reachable through variable-to-variable edges in one direction. The visited set
-   * stops edge cycles; dependencies nested inside a bound are resolved separately by {@link
-   * #resolveType}.
+   * Collects bounds along lower or upper variable-to-variable edges, stopping cycles. Nested
+   * dependencies are handled by {@link #resolveType}.
    */
   private void collect(
       InferenceVariable variable,
@@ -263,9 +257,9 @@ final class FullTypeBounds {
   }
 
   /**
-   * Replaces nested inference variables with their resolved substitutions, reusing types whose
-   * components are unchanged. Returns null if a variable cannot be resolved or any part of the type
-   * is unsupported: a wildcard, capture, fixed type variable, raw type, or intersection.
+   * Substitutes resolved inference variables, reusing unchanged types. Returns null for unresolved
+   * variables or unsupported types: wildcards, captures, fixed type variables, raw types, or
+   * intersections.
    */
   @SuppressWarnings({
     "ReferenceEquality",
@@ -318,9 +312,8 @@ final class FullTypeBounds {
   }
 
   /**
-   * Accepts non-raw class types and arrays with supported arguments and enclosing types, plus
-   * primitives and the enclosing-type sentinel {@code NONE}. Rejects wildcards, captures, fixed
-   * type variables, intersections, and erroneous types.
+   * Accepts non-raw, non-intersection class types and arrays with recursively supported components,
+   * arguments, and enclosing types, plus primitives and {@code NONE}. Rejects erroneous types.
    */
   private boolean isSupportedForFullSubstitution(Type type) {
     if (type.isErroneous()) {
@@ -344,13 +337,11 @@ final class FullTypeBounds {
   }
 
   /**
-   * Projects bound annotations onto javac's instantiation, or returns null if projection is
-   * unsupported. In covariant positions, {@code asSuper} can widen a lower bound to match javac's
-   * inferred type. An upper bound must already have the same Java type structure. Class arguments
-   * and enclosing types are invariant and must also match. For example, {@code ArrayList<@Nullable
-   * String>} can supply annotations for {@code List<String>}, but {@code List<ArrayList<String>>}
-   * cannot supply them for {@code List<List<String>>}. Replaces nullability annotations on javac's
-   * inferred type with those from the bound.
+   * Replaces nullability annotations on javac's instantiation with the bound's, returning null if
+   * unsupported. Covariant lower bounds can be widened with {@code asSuper}; upper bounds,
+   * invariant class arguments, and enclosing types must match the Java type structure. For example,
+   * {@code ArrayList<@Nullable String>} can supply annotations for {@code List<String>}, but {@code
+   * List<ArrayList<String>>} cannot supply them for {@code List<List<String>>}.
    */
   private @Nullable Type project(Type javacInstantiation, Type bound, boolean covariant) {
     if (javacInstantiation instanceof NoType) {
@@ -403,9 +394,8 @@ final class FullTypeBounds {
   }
 
   /**
-   * Joins lower or meets upper nullability only at covariant positions; invariant positions must
-   * agree. Inputs have already been projected onto the same javac instantiation; returns null if
-   * invariant annotations conflict.
+   * Merges bounds projected onto the same javac instantiation: joins lower or meets upper
+   * nullability at covariant positions, returning null for invariant annotation conflicts.
    */
   private @Nullable Type merge(Type first, Type second, boolean lower, boolean covariant) {
     if (!covariant && nullable(first) != nullable(second)) {
@@ -440,18 +430,15 @@ final class FullTypeBounds {
   }
 
   /**
-   * Checks existing bound compatibility without adding constraints or changing Java structure. The
-   * caller excludes unsupported types before comparing; top-level nullability is checked only on
-   * recursive calls, since it is inferred separately for the variable itself.
+   * Checks supported bounds for compatibility, comparing top-level nullability only on recursive
+   * calls because it is inferred separately for the variable itself.
    *
-   * <p>This is stricter than {@link GenericsChecks#subtypeParameterNullability(Type, Type,
-   * VisitorState)} (whose arguments are supertype first). That check assumes javac has already
-   * validated Java subtyping: it accepts missing supertype alignments and raw types, and can widen
-   * class types inside invariant arguments. For example, it accepts the nested nullability of
-   * {@code List<ArrayList<String>>} against {@code List<List<String>>}; this comparison rejects the
-   * mismatch between those class types. This method also checks nullability on enclosing types
-   * themselves, while the shared visitor compares only their type arguments. Those differences
-   * matter for bounds assembled during inference rather than a javac-validated assignment.
+   * <p>Unlike {@link GenericsChecks#subtypeParameterNullability(Type, Type, VisitorState)}
+   * (supertype first), this check cannot assume a javac-validated assignment: inference assembles
+   * the bounds. The shared checker accepts missing supertype alignments and raw types, and widens
+   * invariant arguments, accepting {@code List<ArrayList<String>>} against {@code
+   * List<List<String>>}; this check rejects that mismatch. It also checks enclosing types' own
+   * nullability, not just their type arguments.
    */
   private boolean compatible(Type subtype, Type supertype, boolean covariant, boolean compareRoot) {
     if (compareRoot
@@ -492,14 +479,13 @@ final class FullTypeBounds {
         : state.getTypes().isSameType(subtype, supertype);
   }
 
-  /** Returns the inference variable associated with a registered fresh type-variable symbol. */
+  /** Returns the registered variable, or null for fixed types and captures. */
   private @Nullable InferenceVariable variable(Type type) {
     return type instanceof Type.TypeVar variable && !(type instanceof Type.CapturedType)
         ? inferenceVariables.get(variable.asElement())
         : null;
   }
 
-  /** Returns the bound's top-level nullability in the supported full-substitution domain. */
   private boolean nullable(Type type) {
     return GenericsUtils.isAnnotatedAsNullable(type, config);
   }

@@ -11,8 +11,7 @@ import javax.lang.model.element.Element;
 /**
  * An interface for solving constraints on type variables, such as subtype relationships between
  * types. This is used to determine the nullability of inferred type arguments at generic method
- * calls, constructor calls using the diamond operator, etc., including nested nullability when a
- * full substitution is available.
+ * calls, constructor calls using the diamond operator, etc.
  */
 public interface ConstraintSolver {
 
@@ -41,9 +40,6 @@ public interface ConstraintSolver {
    * retain the original declaration for library-modeled bound nullability, even when a separate
    * inference problem treats the fresh variables as fixed types.
    *
-   * <p>Javac's inferred Java types supply the structure of full substitutions; nullness annotations
-   * come from the collected bounds. Pass an empty map when no inferred structure is available.
-   *
    * <p>Re-registering a site with the same declarations returns its existing fresh variables and
    * retains all constraints. Passing different declarations fails verification. Supplied javac
    * instantiations replace earlier entries; omitted entries leave earlier entries unchanged.
@@ -60,18 +56,14 @@ public interface ConstraintSolver {
   Map<Element, Type.TypeVar> registerInferenceVariables(
       Tree site, List<? extends Element> typeVariables, Map<Element, Type> javacInstantiations);
 
-  /**
-   * The inferred type argument for one variable at a call site. A {@link Substitution} includes
-   * nested nullness, such as {@code List<@Nullable String>}; a {@link TopLevelOnly} records just
-   * the top-level nullness when a full substitution is unavailable.
-   */
+  /** An inferred type argument for one variable at a call site. */
   sealed interface InferredType permits Substitution, TopLevelOnly {
-    /** Returns the established top-level qualifier for either kind of result. */
+    /** Returns NONNULL or NULLABLE for the type argument itself. */
     Nullness topLevelNullness(Config config);
   }
 
   /**
-   * An inferred replacement type, including nested nullness and containing no inference variables.
+   * An inferred type, such as {@code List<@Nullable String>}, containing no inference variables.
    */
   record Substitution(Type type) implements InferredType {
     @Override
@@ -88,7 +80,7 @@ public interface ConstraintSolver {
    */
   record TopLevelOnly(Nullness nullness) implements InferredType {
     /**
-     * Only NONNULL and NULLABLE are type qualifiers; other states describe dataflow values.
+     * Accepts only type qualifiers, not dataflow states.
      *
      * @throws IllegalArgumentException if nullness is neither NONNULL nor NULLABLE
      */
@@ -154,10 +146,8 @@ public interface ConstraintSolver {
       throws UnsatisfiableConstraintsException;
 
   /**
-   * Solves nullness constraints and returns an immutable map of inferred type arguments. Each
-   * result contains either a full substitution or just the top-level nullness when nested inference
-   * is unsupported or its bounds disagree. Variables with neither top-level constraints nor
-   * supported type bounds are omitted.
+   * Returns an immutable map of inferred type arguments. Variables with neither top-level
+   * constraints nor supported type bounds are omitted.
    *
    * <p>A full substitution requires javac's instantiation to be a non-raw class or array type,
    * including enclosing types, without wildcards, captures, or fixed type variables. A dependency

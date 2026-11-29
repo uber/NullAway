@@ -76,9 +76,7 @@ public class JavacInstantiationsTests {
   public static final class InstantiationChecker extends BugChecker
       implements BugChecker.MethodTreeMatcher {
 
-    /**
-     * Constructs matching and mismatching executable views without mutating compiler-owned types.
-     */
+    /** Checks that inconsistent or unresolved matches do not discard independent instantiations. */
     @Override
     public Description matchMethod(MethodTree tree, VisitorState state) {
       Symbol.MethodSymbol method = ASTHelpers.getSymbol(tree);
@@ -272,7 +270,7 @@ public class JavacInstantiationsTests {
       return NO_MATCH;
     }
 
-    /** Builds an executable with precisely the variable occurrences needed by one matching rule. */
+    /** Builds an executable to isolate matching in parameters, returns, and throws clauses. */
     private static Type.MethodType executable(
         VisitorState state, List<Type> parameters, Type result, List<Type> thrown) {
       return new Type.MethodType(

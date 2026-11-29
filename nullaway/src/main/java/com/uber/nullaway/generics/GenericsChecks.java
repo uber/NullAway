@@ -89,9 +89,7 @@ public final class GenericsChecks {
   private interface CallInferenceResult {}
 
   /**
-   * Stores inferred substitutions or root nullness, grouped by call site. One inference problem may
-   * span nested calls and generic method references. Also stores PolyNull qualifiers computed by
-   * the same solver run.
+   * Stores inferred type arguments by call site and PolyNull qualifiers from the same solver run.
    */
   private static final class InferenceSuccess implements CallInferenceResult {
 
@@ -100,13 +98,7 @@ public final class GenericsChecks {
 
     private final IdentityHashMap<MethodInvocationTree, Nullness> polyNullnessByInvocation;
 
-    /**
-     * Groups the solution by tree identity, preserving solution iteration order within each site's
-     * type variable map.
-     *
-     * @param solution inferred substitutions or root nullness for variables in the problem
-     * @param polyNullnessByInvocation the PolyNull nullness inferred for each modeled invocation
-     */
+    /** Groups results by tree identity, preserving type-variable order within each site. */
     private InferenceSuccess(
         Map<ConstraintSolver.InferenceVariable, ConstraintSolver.InferredType> solution,
         IdentityHashMap<MethodInvocationTree, Nullness> polyNullnessByInvocation) {
@@ -119,10 +111,7 @@ public final class GenericsChecks {
     }
 
     /**
-     * Returns the substitutions or root nullness inferred at {@code site}.
-     *
-     * @param site a call or method reference participating in the inference problem
-     * @return inferred results keyed by the declared type variables at {@code site}
+     * Returns the site's results keyed by declared variable, or an empty map if none were inferred.
      */
     Map<Element, ConstraintSolver.InferredType> inferredTypesForSite(Tree site) {
       return typesBySite.getOrDefault(site, Map.of());
@@ -2989,10 +2978,9 @@ public final class GenericsChecks {
   }
 
   /**
-   * Publishes functional argument targets from a cached inference result for an unmarked call,
-   * without checking its argument compatibility. Nested calls share an inference result with their
-   * parent, but still need targets based on their own substitutions. Do this when scanning the call
-   * so any enclosing lambda's parameter types are finalized before resolving the receiver type.
+   * Caches inferred lambda and method-reference targets for unmarked calls, whose argument checks
+   * are skipped. Resolves the receiver when scanning the call, after enclosing lambda parameters
+   * have their final types.
    */
   public void cacheInferredFunctionalArgumentTypesForUnmarkedCall(
       Symbol.MethodSymbol methodSymbol,
@@ -3772,11 +3760,10 @@ public final class GenericsChecks {
   }
 
   /**
-   * Restores nested nullability from actual arguments for method variables without a full
-   * substitution. This fallback is needed for diamond constructor arguments and types containing
-   * fixed caller variables, such as {@code Supplier<@Nullable T>} in <a
-   * href="https://github.com/uber/NullAway/issues/1455">issue 1455</a>. Variables with a full
-   * substitution are left unchanged: their nested annotations were inferred from all bounds.
+   * Restores nested nullability from actual arguments only for variables without a full
+   * substitution. Needed for diamond constructor arguments and fixed caller variables, such as
+   * {@code Supplier<@Nullable T>} in <a href="https://github.com/uber/NullAway/issues/1455">issue
+   * 1455</a>.
    *
    * @param invocationTree the method invocation tree for the generic method call
    * @param origMethodType the declared method type for the generic method (to identify formal
@@ -3786,9 +3773,7 @@ public final class GenericsChecks {
    * @param topLevelOnlyVariables method variables without a full substitution, eligible for repair
    * @param invocationPath the path to the invocation tree, or null if not available
    * @param state the visitor state
-   * @return a method type based on {@code methodTypeAtCallSite} but with some nested nullability
-   *     annotations on type variables restored to match those on actual parameters passed at the
-   *     call site
+   * @return {@code methodTypeAtCallSite} with nested nullability restored from actual arguments
    */
   private Type.MethodType restoreNestedNullabilityForTypeVarArguments(
       MethodInvocationTree invocationTree,

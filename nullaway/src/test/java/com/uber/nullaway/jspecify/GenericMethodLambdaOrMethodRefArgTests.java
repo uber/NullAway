@@ -2657,7 +2657,7 @@ public class GenericMethodLambdaOrMethodRefArgTests extends NullAwayTestsBase {
       return NO_MATCH;
     }
 
-    /** Infers the outer call first, then publishes only the nested unmarked call's targets. */
+    /** Checks nested target nullness and that ordinary calls skip method-type resolution. */
     @Override
     public Description matchMethodInvocation(MethodInvocationTree tree, VisitorState state) {
       if (!ASTHelpers.getSymbol(tree).getSimpleName().contentEquals("outer")) {

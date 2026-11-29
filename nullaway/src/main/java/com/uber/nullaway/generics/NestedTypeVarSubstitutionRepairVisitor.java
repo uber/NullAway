@@ -21,10 +21,9 @@ import javax.lang.model.element.Element;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Repairs call-site substitutions only for method variables in {@code topLevelOnlyVariables}, using
- * nested nullability annotations from the corresponding actual argument type. Variables with a full
- * {@link ConstraintSolver.Substitution} are left unchanged. See {@link
- * GenericsChecks#restoreNestedNullabilityForTypeVarArguments} for the remaining fallback cases.
+ * Restores actual-argument annotations for method variables without a full {@link
+ * ConstraintSolver.Substitution}. See {@link
+ * GenericsChecks#restoreNestedNullabilityForTypeVarArguments} for the cases requiring repair.
  */
 final class NestedTypeVarSubstitutionRepairVisitor
     extends Types.DefaultTypeVisitor<Type, NestedTypeVarSubstitutionRepairVisitor.RepairContext> {
@@ -47,7 +46,6 @@ final class NestedTypeVarSubstitutionRepairVisitor
   private final Config config;
   private final boolean calledFromDataflow;
 
-  /** Method variables without a full substitution whose nested annotations may need repair. */
   private final Set<Element> topLevelOnlyVariables;
 
   /**
@@ -57,11 +55,7 @@ final class NestedTypeVarSubstitutionRepairVisitor
   private final Map<Symbol.TypeVariableSymbol, Type> repairedSubstitutions = new HashMap<>();
 
   /**
-   * Repairs nested nullability annotations in the inferred call-site method type for a generic
-   * method invocation, restricted to {@code topLevelOnlyVariables}. Full substitutions are not
-   * repaired. This fallback restores annotations dropped by javac using actual argument types; see
-   * {@link GenericsChecks#restoreNestedNullabilityForTypeVarArguments} for the cases that still
-   * need it.
+   * Repairs eligible substitutions in {@code methodTypeAtCallSite} using actual argument types.
    *
    * @param genericsChecks the owning generics checker, used to compute actual argument types
    * @param invocationTree the method invocation tree for the generic method call
@@ -72,8 +66,7 @@ final class NestedTypeVarSubstitutionRepairVisitor
    * @param state the visitor state
    * @param config the NullAway configuration
    * @param calledFromDataflow true if the repair is being computed as part of dataflow analysis
-   * @return a method type based on {@code methodTypeAtCallSite}, with nested nullability
-   *     annotations on method type-variable substitutions restored where possible
+   * @return the method type with nested nullability restored where possible
    */
   static Type.MethodType repairMethodType(
       GenericsChecks genericsChecks,

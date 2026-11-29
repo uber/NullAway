@@ -16,25 +16,21 @@ final class JavacInstantiations {
   private JavacInstantiations() {}
 
   /**
-   * Recovers method type-variable instantiations by matching a receiver-substituted declaration
-   * against javac's attributed method-select type.
+   * Recovers javac instantiations by matching corresponding declaration and attributed types.
    *
-   * <p>For example, matching {@code <T> List<T> pair(T, T)} against {@code List<String>
-   * pair(String, String)} yields {@code T -> String}: both parameters and the return type agree on
-   * the instantiation. This compares two views of the same method, not arbitrary subtypes.
+   * <p>Matching {@code <T> List<T> pair(T, T)} against {@code List<String> pair(String, String)}
+   * yields {@code T -> String}: parameters and return type agree. Different types for two
+   * occurrences of {@code T} would omit it.
    *
-   * <p>Omits a variable if any occurrence has no matching type, has an erroneous type, still
-   * contains one of {@code variables}, or disagrees with another occurrence. A later match does not
-   * restore an omitted variable. Variables with no occurrences are also omitted. Declaration bounds
-   * are not used to fill missing entries, and fixed type-variable bounds are not traversed.
+   * <p>Also omits variables with no occurrences or an occurrence whose matching type is missing,
+   * erroneous, or still contains one of {@code variables}. Rejection is permanent. Does not use
+   * declaration bounds to fill missing entries or traverse fixed type-variable bounds.
    *
    * @param declaration the method declaration type after substituting receiver type arguments
    * @param attributed javac's attributed type of the method select for the same method invocation
    * @param variables the method type-variable elements whose instantiations should be recovered;
    *     other type variables are treated as fixed
-   * @param types javac's type utilities, used to compare repeated instantiations for equality
-   * @return a possibly partial map from the requested variables to their consistent instantiations;
-   *     absent or rejected variables have no entry
+   * @return a possibly partial map from only the requested variables to consistent instantiations
    */
   static Map<Element, Type> inferInstantiations(
       Type declaration, Type attributed, List<? extends Element> variables, Types types) {
@@ -43,7 +39,7 @@ final class JavacInstantiations {
     return matcher.instantiations;
   }
 
-  /** Matches syntactic type positions, deliberately not traversing type-variable bounds. */
+  /** Matches positions within the same method, not arbitrary subtypes or type-variable bounds. */
   private static final class Matcher
       extends Types.DefaultTypeVisitor<@Nullable Void, @Nullable Type> {
     private final Set<Element> variables;
@@ -56,7 +52,7 @@ final class JavacInstantiations {
       this.types = types;
     }
 
-    /** Records consistent variable instantiations at corresponding type positions. */
+    /** Unwraps attributed quantifiers; null attributed types reject corresponding variables. */
     private void match(Type declaration, @Nullable Type attributed) {
       if (attributed instanceof Type.ForAll quantified) {
         match(declaration, quantified.qtype);
@@ -115,7 +111,7 @@ final class JavacInstantiations {
       return null;
     }
 
-    /** Matches an array's component, rejecting its variables if the array shape is missing. */
+    /** Matches array components, rejecting their variables if the attributed array is missing. */
     @Override
     public @Nullable Void visitArrayType(Type.ArrayType declaration, @Nullable Type attributed) {
       match(declaration.elemtype, attributed instanceof Type.ArrayType a ? a.elemtype : null);
@@ -156,9 +152,7 @@ final class JavacInstantiations {
       return null;
     }
 
-    /**
-     * Rejects an entire unmatched list rather than silently truncating its variable occurrences.
-     */
+    /** Rejects all variables in a list when its length differs from the attributed list's. */
     private void matchLists(List<Type> declaration, List<Type> attributed) {
       boolean sameSize = declaration.size() == attributed.size();
       for (int i = 0; i < declaration.size(); i++) {

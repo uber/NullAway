@@ -523,7 +523,7 @@ public class FullTypeBoundsTests {
           .build();
     }
 
-    /** Checks reuse and rebuilding when an array component or enclosing type changes. */
+    /** Checks that only changed type components are rebuilt, preserving annotations. */
     private static void checkResolutionReuse(
         MethodTree tree, Symbol.MethodSymbol method, VisitorState state, NullAway analysis) {
       Element declaration = method.getTypeParameters().get(0);
@@ -572,11 +572,7 @@ public class FullTypeBoundsTests {
           : parameter.type;
     }
 
-    /**
-     * Declines dependent declaration roots without inferring new edges or reporting a
-     * contradiction, including when another variable reaches such a declaration through an existing
-     * edge.
-     */
+    /** Checks top-level-only fallback for dependent declarations, directly and through an edge. */
     private static void checkDependentDeclaration(
         MethodTree tree, Symbol.MethodSymbol method, ConstraintSolver solver, NullAway analysis) {
       var declarations = method.getTypeParameters();
@@ -616,8 +612,7 @@ public class FullTypeBoundsTests {
     }
 
     /**
-     * Retains existing bounds, instantiations, and symbol identities while accepting instantiations
-     * supplied only by a later registration.
+     * Checks that re-registration preserves bounds and identities and accepts late instantiations.
      */
     private static void checkRepeatedRegistration(
         MethodTree tree,

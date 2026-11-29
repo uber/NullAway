@@ -175,13 +175,11 @@ public class ConstraintSolverSolveTests extends NullAwayTestsBase {
         .doTest();
   }
 
-  /** Uses real compiler symbols while observing only reads of the supplied structured bounds. */
+  /** Checks solve results and repeated bound reads using real compiler symbols. */
   @BugPattern(summary = "Checks constraint solver solve contracts", severity = SUGGESTION)
   public static final class SolveChecker extends BugChecker
       implements BugChecker.MethodTreeMatcher {
-    /**
-     * Builds the named input graph and checks supported types rather than only final diagnostics.
-     */
+    /** Checks substitutions directly, including types that diagnostics alone would not expose. */
     @Override
     public Description matchMethod(MethodTree tree, VisitorState state) {
       Symbol.MethodSymbol method = ASTHelpers.getSymbol(tree);
@@ -259,10 +257,7 @@ public class ConstraintSolverSolveTests extends NullAwayTestsBase {
       assertThrows(UnsupportedOperationException.class, result::clear);
     }
 
-    /**
-     * Cycles retain fallback, while independent values and later graph/nullness updates still
-     * solve.
-     */
+    /** Checks that cycles do not prevent independent substitutions or hide later bound updates. */
     private static void checkCycleAndUpdate(
         MethodTree tree,
         Symbol.MethodSymbol method,

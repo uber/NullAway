@@ -43,20 +43,15 @@ public final class ConstraintSolverImpl implements ConstraintSolver {
   private final FullTypeBounds fullTypeBounds;
 
   /**
-   * Maps the symbol of each fresh type variable created by {@link #registerInferenceVariables(Tree,
-   * List, Map)} to the inference variable it represents. Only type variables with these symbols are
-   * treated as inference variables; all other type variables are fixed. Insertion order also
-   * determines result order when a variable has inferred information.
+   * Maps fresh symbols to their inference variables in registration order, which also determines
+   * result order. Other symbols are treated as fixed.
    */
   private final Map<Element, InferenceVariable> inferenceVariables = new LinkedHashMap<>();
 
   /**
-   * Retains fresh variables so a site can receive javac instantiations after constraints have been
-   * added, without discarding its bounds. Current production callers register each site once per
-   * solver, including PolyNull inference, which uses a separate solver; tests also exercise later
-   * registrations. Reusing symbols avoids rebuilding variables and rebinding earlier constraints;
-   * replacing them without that rebinding would disconnect earlier bounds from later constraints.
-   * Different declarations fail verification.
+   * Allows javac instantiations to be supplied after adding constraints. Reusing a site's symbols
+   * avoids rebuilding variables and rebinding collected constraints. Production callers currently
+   * register each site once per solver, including PolyNull inference.
    */
   private final IdentityHashMap<Tree, Map<Element, Type.TypeVar>> freshVariablesBySite =
       new IdentityHashMap<>();
