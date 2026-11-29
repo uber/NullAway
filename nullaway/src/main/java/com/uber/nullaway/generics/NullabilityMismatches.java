@@ -77,6 +77,9 @@ final class NullabilityMismatches {
    *     not one of upper bounds
    * @param targetUpperBound the upper bound the target requires there, which writing an explicit
    *     bound on {@code sourceWildcard} would have to produce
+   * @param sourceHiddenBound the upper bound the check compared for the wildcard under {@code
+   *     sourceCaret} and the steps it took into that bound, where the printer does not show that
+   *     bound; {@code null} otherwise
    */
   record Mismatch(
       Relation relation,
@@ -90,7 +93,17 @@ final class NullabilityMismatches {
       @Nullable TypePath viewCaret,
       Type sourcePrintedNode,
       Type.@Nullable WildcardType sourceWildcard,
-      @Nullable Type targetUpperBound) {}
+      @Nullable Type targetUpperBound,
+      @Nullable HiddenBound sourceHiddenBound) {}
+
+  /**
+   * The upper bound the check compared below a wildcard whose bound the printer does not show, and
+   * the steps the comparison took from that bound to the node it stands at.
+   *
+   * @param bound the upper bound, as the check compared it
+   * @param steps the steps from {@code bound}, named for the classes compared
+   */
+  record HiddenBound(Type bound, TypePath steps) {}
 
   /**
    * The written type a comparison is followed in, and how far it could be followed.
@@ -107,8 +120,14 @@ final class NullabilityMismatches {
    *
    * @param declared the node of the declared supertype where the comparison stands, for {@code
    *     DECLARED} only
+   * @param hidden the bound below {@code node} the comparison went into, for {@code HIDDEN} only
    */
-  private record Track(State state, Type node, TypePath path, @Nullable Type declared) {
+  private record Track(
+      State state,
+      Type node,
+      TypePath path,
+      @Nullable Type declared,
+      @Nullable HiddenBound hidden) {
 
     enum State {
       LOCATED,
@@ -118,12 +137,12 @@ final class NullabilityMismatches {
     }
 
     static Track located(Type node, TypePath path) {
-      return new Track(State.LOCATED, node, path, null);
+      return new Track(State.LOCATED, node, path, null, null);
     }
 
     /** Returns the track where the comparison leaves the written type at {@code track}. */
     static Track lost(Track track) {
-      return new Track(State.LOST, track.node(), track.path(), null);
+      return new Track(State.LOST, track.node(), track.path(), null, null);
     }
 
     /** Returns where a caret goes for this track, or {@code null} where it gets none. */
@@ -269,7 +288,7 @@ final class NullabilityMismatches {
     Type view = TypeSubstitutionUtils.asSuper(types, declared, viewClass, config);
     return view == null
         ? Track.lost(track) // diff-coverage: ignore -- a view is a supertype
-        : new Track(Track.State.DECLARED, track.node(), track.path(), view);
+        : new Track(Track.State.DECLARED, track.node(), track.path(), view, null);
   }
 
   /** Steps into type argument {@code index} of {@code lhs} and of {@code rhsView}. */
@@ -373,7 +392,8 @@ final class NullabilityMismatches {
             view == null ? null : view.caret(),
             source.caret() != null ? source.node() : frame.sourceShown(),
             bound == null ? null : bound.sourceWildcard(),
-            bound == null ? null : bound.targetUpperBound()));
+            bound == null ? null : bound.targetUpperBound(),
+            source.hidden()));
   }
 
   /**
@@ -452,7 +472,16 @@ final class NullabilityMismatches {
    */
   private static Track follow(Track track, Step step) {
     return switch (track.state()) {
-      case HIDDEN, LOST -> track;
+      case HIDDEN -> {
+        HiddenBound hidden = castToNonNull(track.hidden());
+        yield new Track(
+            Track.State.HIDDEN,
+            track.node(),
+            track.path(),
+            null,
+            new HiddenBound(hidden.bound(), hidden.steps().then(comparedStep(step))));
+      }
+      case LOST -> track;
       case DECLARED -> followDeclared(track, step);
       case LOCATED -> {
         Track child = childByPosition(track, step);
@@ -495,7 +524,12 @@ final class NullabilityMismatches {
         // the upper bound of `?` and `? super X` is not printed, so the caret stays on the wildcard
         yield wildcard.kind == BoundKind.EXTENDS
             ? Track.located(wildcard.type, track.path().then(TypePath.Step.wildcardBound()))
-            : new Track(Track.State.HIDDEN, node, track.path(), null);
+            : new Track(
+                Track.State.HIDDEN,
+                node,
+                track.path(),
+                null,
+                new HiddenBound(step.child(), TypePath.root()));
       }
       case WILDCARD_LOWER_BOUND -> {
         Type.WildcardType wildcard = GenericsUtils.asWildcard(node);
@@ -555,7 +589,7 @@ final class NullabilityMismatches {
             : null;
     return written != null
         ? written
-        : new Track(Track.State.DECLARED, track.node(), track.path(), child);
+        : new Track(Track.State.DECLARED, track.node(), track.path(), child, null);
   }
 
   /**

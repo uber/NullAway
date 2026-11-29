@@ -1,13 +1,14 @@
 package com.uber.nullaway.jspecify.mismatchmessage;
 
+import java.util.Map;
 import org.junit.Test;
 
 /**
  * A {@code note:} line says where the source takes a nullness its printed form does not show: the
- * upper bound an unbounded or lower-bounded wildcard takes from its type parameter, or the type
- * parameter a captured wildcard instantiates. It prints the class the wildcard is a type argument
- * of, with every other type argument whose printed form contains {@code ?} or {@code <} written as
- * {@code ...}. A source that prints its own nullness gets no note.
+ * upper bound an unbounded or lower-bounded wildcard takes from its type parameter, or the upper
+ * bound of a captured wildcard. It prints the class the wildcard is a type argument of, with every
+ * other type argument whose printed form contains {@code ?} or {@code <} written as {@code ...}. A
+ * source that prints its own nullness gets no note.
  */
 public class NoteTests extends MismatchMessageTestBase {
 
@@ -230,6 +231,353 @@ public class NoteTests extends MismatchMessageTestBase {
         void test(List<? extends List<?>[]> l) {
           // BUG: Diagnostic matches: MESSAGE
           take(l);
+        }
+        """);
+  }
+
+  @Test
+  public void aCapturedWildcardNamesTheTypeParameterOnlyWhereItInstantiatesIt() {
+    assertMessages(
+        Map.of(
+            "CAPTURED_FROM_AN_UNANNOTATED_CLASS",
+            """
+            incompatible nullability in type argument for T of Legacy -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                source: Legacy<capture of ?>
+                               ^^^^^^^^^^^^
+                target: Legacy<? extends Object>
+                                         ^^^^^^
+                note: capture of ? is the captured type argument for T of Legacy, whose upper bound is @Nullable Object (JLS 5.1.10), and Legacy is unannotated
+            """,
+            "CAPTURED_IN_A_SUBCLASS",
+            """
+            incompatible nullability in type argument for T of Box -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                source: SubBox<capture of ?>
+                               ^^^^^^^^^^^^
+                target: Box<? extends Object>
+                                      ^^^^^^
+                note: capture of ? is a captured wildcard whose upper bound is @Nullable Object (JLS 5.1.10)
+            """,
+            "CAPTURED_WHERE_WRITTEN",
+            """
+            incompatible nullability in type argument for T of Box -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                source: Box<capture of ?>
+                            ^^^^^^^^^^^^
+                target: Box<? extends Object>
+                                      ^^^^^^
+                note: capture of ? is the captured type argument for T of Box, whose upper bound is @Nullable Object (JLS 5.1.10)
+            """,
+            "SUBSTITUTED_INTO_ANOTHER_CLASS",
+            """
+            incompatible nullability in type argument for K of Map -> upper bound of wildcard and 1 other position: source has @Nullable Object where target requires Object
+                source: Map<capture of ?, capture of ?>
+                            ^^^^^^^^^^^^  ^^^^^^^^^^^^
+                            1             2
+                target: Map<? extends Object, ? extends Object>
+                                      ^^^^^^            ^^^^^^
+                                      1                 2
+             \s
+                1. path: type argument for K of Map -> upper bound of wildcard
+                   source: @Nullable Object
+                   target: Object
+                   note: capture of ? is a captured wildcard whose upper bound is @Nullable Object (JLS 5.1.10)
+             \s
+                2. path: type argument for V of Map -> upper bound of wildcard
+                   source: @Nullable Object
+                   target: Object
+                   note: capture of ? is a captured wildcard whose upper bound is @Nullable Object (JLS 5.1.10)
+            """,
+            "EARLIER_VIEW",
+            """
+            incompatible nullability in type argument for E of Collection -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                source: List<?>
+                             ^
+                target: Collection<? extends Object>
+                                             ^^^^^^
+                note: the unbounded wildcard ? in List<?> has the upper bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
+                possible fix: declare l as List<? extends Object>
+            """,
+            "SUBSTITUTED_AFTER_AN_EARLIER_VIEW",
+            """
+            incompatible nullability in type argument for K of Map -> upper bound of wildcard and 1 other position: source has @Nullable Object where target requires Object
+                source: Map<capture of ?, capture of ?>
+                            ^^^^^^^^^^^^  ^^^^^^^^^^^^
+                            1             2
+                target: Map<? extends Object, ? extends Object>
+                                      ^^^^^^            ^^^^^^
+                                      1                 2
+             \s
+                1. path: type argument for K of Map -> upper bound of wildcard
+                   source: @Nullable Object
+                   target: Object
+                   note: capture of ? is a captured wildcard whose upper bound is @Nullable Object (JLS 5.1.10)
+             \s
+                2. path: type argument for V of Map -> upper bound of wildcard
+                   source: @Nullable Object
+                   target: Object
+                   note: capture of ? is a captured wildcard whose upper bound is @Nullable Object (JLS 5.1.10)
+            """),
+        """
+        static class Box<T extends @Nullable Object> {}
+        static void takeBox(Box<? extends Object> b) {}
+        static Box<?> make() {
+          throw new RuntimeException();
+        }
+        @NullUnmarked
+        static class Legacy<T> {}
+        @NullUnmarked
+        static Legacy<?> makeLegacy() {
+          throw new RuntimeException();
+        }
+        static void takeLegacy(Legacy<? extends Object> l) {}
+        void capturedFromAnUnannotatedClass() {
+          // BUG: Diagnostic matches: CAPTURED_FROM_AN_UNANNOTATED_CLASS
+          takeLegacy(makeLegacy());
+        }
+        static class SubBox<T> extends Box<T> {}
+        static SubBox<?> makeSubBox() {
+          throw new RuntimeException();
+        }
+        void capturedInASubclass() {
+          // BUG: Diagnostic matches: CAPTURED_IN_A_SUBCLASS
+          takeBox(makeSubBox());
+        }
+        void capturedWhereWritten() {
+          // BUG: Diagnostic matches: CAPTURED_WHERE_WRITTEN
+          takeBox(make());
+        }
+        static <T extends @Nullable Object> Map<T, T> duplicate(List<T> x) {
+          throw new RuntimeException();
+        }
+        static void takeMap(Map<? extends Object, ? extends Object> m) {}
+        void substitutedIntoAnotherClass(List<?> l) {
+          // BUG: Diagnostic matches: SUBSTITUTED_INTO_ANOTHER_CLASS
+          takeMap(duplicate(l));
+        }
+        static void takeCollection(Collection<? extends Object> c) {}
+        void substitutedAfterAnEarlierView(List<?> l) {
+          // BUG: Diagnostic matches: EARLIER_VIEW
+          takeCollection(l);
+          // BUG: Diagnostic matches: SUBSTITUTED_AFTER_AN_EARLIER_VIEW
+          takeMap(duplicate(l));
+        }
+        """);
+  }
+
+  // The check views SubL<?> as Base, where U is @Nullable, and reports a false positive (#2206); a
+  // note giving the bound T of SubL declares would contradict the first line.
+  @Test
+  public void aHolderNoteIsPrintedOnlyWhereItsBoundHasTheNullnessTheCheckCompared() {
+    assertMessages(
+        Map.of(
+            "SUBCLASS_BOUND_IS_NON_NULL",
+            """
+            incompatible nullability in type argument for U of Base -> upper bound of wildcard: source has @Nullable Object where target requires List<String>
+                source: SubL<?>
+                             ^
+                target: Base<? extends List<String>>
+                                       ^^^^^^^^^^^^
+                possible fix: declare s as SubL<? extends List<String>>
+            """,
+            "SUBCLASS_BOUND_INSIDE_A_LIST",
+            """
+            incompatible nullability in type argument for U of Base -> upper bound of wildcard -> type argument for E of List -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                source: SubW<?>
+                             ^
+                target: Base<? extends List<? extends Object>>
+                                                      ^^^^^^
+                possible fix: declare s as SubW<? extends Object>
+            """,
+            "BOUND_HOLDS_A_WILDCARD",
+            """
+            incompatible nullability in type argument for T of Wild -> upper bound of wildcard -> type argument for E of List -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                source: Wild<?>
+                             ^
+                target: Wild<? extends List<? extends Object>>
+                                                      ^^^^^^
+                note: the unbounded wildcard ? in Wild<?> has the upper bound of type parameter T of Wild, which is List<?> (JLS 5.1.10)
+            """,
+            "BOUND_HOLDS_AN_ARRAY",
+            """
+            incompatible nullability in type argument for T of Arr -> upper bound of wildcard -> type argument for E of List -> component type -> type argument for E of List: source has @Nullable String where target requires String
+                source: Arr<?>
+                            ^
+                target: Arr<? extends List<List<String> []>>
+                                                ^^^^^^
+                note: the unbounded wildcard ? in Arr<?> has the upper bound of type parameter T of Arr, which is List<List<@Nullable String> []> (JLS 5.1.10)
+            """,
+            "BOUND_HOLDS_A_LOWER_BOUND",
+            """
+            incompatible nullability in type argument for T of Low -> upper bound of wildcard -> type argument for E of List -> lower bound of wildcard: source has String where target requires a supertype of @Nullable String
+                source: Low<?>
+                            ^
+                target: Low<? extends List<? super @Nullable String>>
+                                                   ^^^^^^^^^^^^^^^^
+                note: the unbounded wildcard ? in Low<?> has the upper bound of type parameter T of Low, which is List<? super String> (JLS 5.1.10)
+            """,
+            "BOUND_HOLDS_AN_INNER_CLASS",
+            """
+            incompatible nullability in type argument for T of In -> upper bound of wildcard -> enclosing type -> type argument for E of Outer: source has @Nullable String where target requires String
+                source: In<?>
+                           ^
+                target: In<? extends Test.Outer<String>.Inner>
+                                                ^^^^^^
+                note: the unbounded wildcard ? in In<?> has the upper bound of type parameter T of In, which is Test.Outer<@Nullable String>.Inner (JLS 5.1.10)
+            """,
+            "BOUND_IS_A_SUBCLASS_OF_THE_COMPARED_CLASS",
+            """
+            incompatible nullability in type argument for U of Coll -> upper bound of wildcard -> type argument for V of Map: source has @Nullable String where target requires String
+                source: SubColl<?>
+                                ^
+                target: Coll<? extends Map<String, String>>
+                                                   ^^^^^^
+                note: the unbounded wildcard ? in SubColl<?> has the upper bound of type parameter T of SubColl, which is Reversed<@Nullable String, String> (JLS 5.1.10)
+            """,
+            "SUBCLASS_BOUND_STATES_A_TYPE_ARGUMENT",
+            """
+            incompatible nullability in type argument for U of Wide -> upper bound of wildcard -> type argument for E of List -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                source: Narrow<?>
+                               ^
+                target: Wide<? extends List<? extends Object>>
+                                                      ^^^^^^
+            """,
+            "SUBCLASS_BOUND_IS_NULLABLE",
+            """
+            incompatible nullability in type argument for U of Base -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                source: Sub<?>
+                            ^
+                target: Base<? extends Object>
+                                       ^^^^^^
+                note: the unbounded wildcard ? in Sub<?> has the upper bound of type parameter T of Sub, which is @Nullable Object (JLS 5.1.10)
+                possible fix: declare s as Sub<? extends Object>
+            """),
+        """
+        static class Base<U extends @Nullable Object> {}
+        static class SubL<T extends List<String>> extends Base<T> {}
+        static class SubW<T> extends Base<List<T>> {}
+        static class Sub<T extends @Nullable Object> extends Base<T> {}
+        static void takeList(Base<? extends List<String>> b) {}
+        static void takeListOfNonNull(Base<? extends List<? extends Object>> b) {}
+        static void takeNonNull(Base<? extends Object> b) {}
+        void subclassBoundIsNonNull(SubL<?> s) {
+          // BUG: Diagnostic matches: SUBCLASS_BOUND_IS_NON_NULL
+          takeList(s);
+        }
+        void subclassBoundInsideAList(SubW<?> s) {
+          // BUG: Diagnostic matches: SUBCLASS_BOUND_INSIDE_A_LIST
+          takeListOfNonNull(s);
+        }
+        static class Wild<T extends List<?>> {}
+        void boundHoldsAWildcard(Wild<?> w, Wild<? extends List<? extends Object>> t) {
+          // BUG: Diagnostic matches: BOUND_HOLDS_A_WILDCARD
+          t = w;
+        }
+        static class Arr<T extends List<List<@Nullable String>[]>> {}
+        void boundHoldsAnArray(Arr<?> a, Arr<? extends List<List<String>[]>> t) {
+          // BUG: Diagnostic matches: BOUND_HOLDS_AN_ARRAY
+          t = a;
+        }
+        static class Low<T extends List<? super String>> {}
+        void boundHoldsALowerBound(Low<?> l, Low<? extends List<? super @Nullable String>> t) {
+          // BUG: Diagnostic matches: BOUND_HOLDS_A_LOWER_BOUND
+          t = l;
+        }
+        class Outer<E extends @Nullable Object> {
+          class Inner {}
+        }
+        static class In<T extends Test.Outer<@Nullable String>.Inner> {}
+        void boundHoldsAnInnerClass(In<?> i, In<? extends Test.Outer<String>.Inner> t) {
+          // BUG: Diagnostic matches: BOUND_HOLDS_AN_INNER_CLASS
+          t = i;
+        }
+        static class Reversed<B extends @Nullable Object, A extends @Nullable Object>
+            extends HashMap<A, B> {}
+        static class Coll<U extends Map<String, @Nullable String>> {}
+        static class SubColl<T extends Reversed<@Nullable String, String>> extends Coll<T> {}
+        static void takeCollection(Coll<? extends Map<String, String>> c) {}
+        void boundIsASubclassOfTheComparedClass(SubColl<?> s) {
+          // BUG: Diagnostic matches: BOUND_IS_A_SUBCLASS_OF_THE_COMPARED_CLASS
+          takeCollection(s);
+        }
+        static class Wide<U extends List<? extends @Nullable Object>> {}
+        static class Narrow<T extends List<String>> extends Wide<T> {}
+        static void takeWide(Wide<? extends List<? extends Object>> w) {}
+        void subclassBoundStatesATypeArgument(Narrow<?> n) {
+          // BUG: Diagnostic matches: SUBCLASS_BOUND_STATES_A_TYPE_ARGUMENT
+          takeWide(n);
+        }
+        void subclassBoundIsNullable(Sub<?> s) {
+          // BUG: Diagnostic matches: SUBCLASS_BOUND_IS_NULLABLE
+          takeNonNull(s);
+        }
+        """);
+  }
+
+  @Test
+  public void aBoundSubstitutesOnlyTheTypeArgumentsThatAreNotWildcards() {
+    assertMessages(
+        Map.of(
+            "DEPENDS_ON_A_WILDCARD",
+            """
+            incompatible nullability in type argument for B of Dep -> upper bound of wildcard -> type argument for E of List -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                source: Dep<?, ?>
+                               ^
+                target: Dep<?, ? extends List<? extends Object>>
+                                                        ^^^^^^
+                note: the unbounded wildcard ? in Dep<..., ?> has the upper bound of type parameter B of Dep, which is List<A> (JLS 5.1.10)
+                possible fix: declare d as Dep<? extends Object, ?>
+            """,
+            "DEPENDS_ON_ITSELF",
+            """
+            incompatible nullability in type argument for T of Self -> upper bound of wildcard: source has @Nullable Comparable<capture of ?> where target requires Comparable<?>
+                source: Self<?>
+                             ^
+                target: Self<? extends Comparable<?>>
+                                       ^^^^^^^^^^^^^
+                note: the unbounded wildcard ? in Self<?> has the upper bound of type parameter T of Self, which is @Nullable Comparable<T> (JLS 5.1.10)
+                possible fix: declare s as Self<? extends Comparable<?>>
+            """,
+            "DEPENDS_ON_A_WILDCARD_AND_A_STATED_ARGUMENT",
+            """
+            incompatible nullability in type argument for B of Tri -> upper bound of wildcard -> type argument for K of Map -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                source: Tri<?, String, ?>
+                                       ^
+                target: Tri<?, String, ? extends Map<? extends Object, String>>
+                                                               ^^^^^^
+                note: the unbounded wildcard ? in Tri<..., String, ?> has the upper bound of type parameter B of Tri, which is Map<A, String> (JLS 5.1.10)
+                possible fix: declare t as Tri<? extends Object, String, ?>
+            """,
+            "DEPENDS_ON_A_STATED_ARGUMENT",
+            """
+            incompatible nullability in type argument for B of Dep -> upper bound of wildcard -> type argument for E of List: source has @Nullable String where target requires String
+                source: Dep<@Nullable String, ?>
+                                              ^
+                target: Dep<@Nullable String, ? extends List<String>>
+                                                             ^^^^^^
+                note: the unbounded wildcard ? in Dep<@Nullable String, ?> has the upper bound of type parameter B of Dep, which is List<@Nullable String> (JLS 5.1.10)
+            """),
+        """
+        static class Dep<A extends @Nullable Object, B extends List<A>> {}
+        static class Self<T extends @Nullable Comparable<T>> {}
+        static class Tri<A extends @Nullable Object, C, B extends Map<A, C>> {}
+        static void takeDep(Dep<?, ? extends List<? extends Object>> d) {}
+        static void takeSelf(Self<? extends Comparable<?>> s) {}
+        static void takeTri(Tri<?, String, ? extends Map<? extends Object, String>> t) {}
+        static void takeStatedDep(Dep<@Nullable String, ? extends List<String>> d) {}
+        void dependsOnAWildcard(Dep<?, ?> d) {
+          // BUG: Diagnostic matches: DEPENDS_ON_A_WILDCARD
+          takeDep(d);
+        }
+        void dependsOnItself(Self<?> s) {
+          // BUG: Diagnostic matches: DEPENDS_ON_ITSELF
+          takeSelf(s);
+        }
+        void dependsOnAWildcardAndAStatedArgument(Tri<?, String, ?> t) {
+          // BUG: Diagnostic matches: DEPENDS_ON_A_WILDCARD_AND_A_STATED_ARGUMENT
+          takeTri(t);
+        }
+        void dependsOnAStatedArgument(Dep<@Nullable String, ?> d) {
+          // BUG: Diagnostic matches: DEPENDS_ON_A_STATED_ARGUMENT
+          takeStatedDep(d);
         }
         """);
   }
