@@ -4,6 +4,9 @@ import static com.google.common.truth.Truth.assertWithMessage;
 
 import com.google.errorprone.CompilationTestHelper;
 import com.uber.nullaway.NullAway;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
@@ -11,8 +14,8 @@ import org.junit.Test;
 
 /**
  * Building a generic nullability mismatch message reruns the check over both types, so it is
- * skipped for a mismatch whose error is suppressed, and the paths it follows cost one stored step
- * per level of a type, however deep.
+ * skipped for a mismatch whose error is suppressed, and each path it follows links to the path it
+ * extends rather than copying it.
  */
 public class MismatchMessageWorkTests {
 
@@ -29,9 +32,12 @@ public class MismatchMessageWorkTests {
                       "-XepOpt:NullAway:ExcludedClassAnnotations=Test.Excluded")))
           .addSourceLines(
               "Test.java",
-              """
+"""
               import java.util.Collection;
-              import java.util.List;
+              import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.util.Arrays;
+import java.util.List;
               import org.jspecify.annotations.NullMarked;
               @NullMarked
               class Test {
@@ -70,25 +76,28 @@ public class MismatchMessageWorkTests {
         .isEqualTo(1);
   }
 
+  // a path that copied the steps above it would cost time and memory quadratic in the depth of the
+  // type it walks; these are the fields a path that shares its parent needs, and no others
   @Test
-  public void eachDescentStoresOneStepHoweverDeepThePath() {
-    int depth = 50;
-    AtomicInteger stored = new AtomicInteger();
-    TypePath.stepsStoredListener = stored::addAndGet;
+  public void eachDescentLinksToThePathItExtends() {
     TypePath path = TypePath.root();
-    try {
-      for (int i = 0; i < depth; i++) {
-        path = path.then(TypePath.Step.typeArgument(i, null));
-      }
-    } finally {
-      TypePath.stepsStoredListener = null;
+    for (int i = 0; i < 50; i++) {
+      TypePath next = path.then(TypePath.Step.typeArgument(i, null));
+      assertWithMessage("parent of the path at depth %s", i + 1)
+          .that(next.parent())
+          .isSameInstanceAs(path);
+      path = next;
     }
-    assertWithMessage("steps stored to reach depth %s, one per descent", depth)
-        .that(stored.get())
-        .isEqualTo(depth);
     assertWithMessage("type argument indices of the steps, root first")
         .that(path.steps().stream().map(TypePath.Step::index).toList())
-        .containsExactlyElementsIn(IntStream.range(0, depth).boxed().toList())
+        .containsExactlyElementsIn(IntStream.range(0, 50).boxed().toList())
         .inOrder();
+    assertWithMessage("instance fields of TypePath")
+        .that(
+            Arrays.stream(TypePath.class.getDeclaredFields())
+                .filter(field -> !Modifier.isStatic(field.getModifiers()))
+                .map(Field::getName)
+                .toList())
+        .containsExactly("parent", "last", "depth");
   }
 }

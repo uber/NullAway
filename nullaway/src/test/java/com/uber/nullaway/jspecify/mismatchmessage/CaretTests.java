@@ -368,4 +368,132 @@ public class CaretTests extends MismatchMessageTestBase {
             """)
         .doTest();
   }
+
+  @Test
+  public void aNumberThatWouldRunIntoTheOneBeforeItGoesOnAnotherRow() {
+    assertMessages(
+        Map.of(
+            "COLLIDING",
+            """
+            incompatible nullability in type argument for A of ThreeAndTwo -> upper bound of wildcard -> type argument for A of Three and 4 other differing positions: source has @Nullable String where target requires String
+                source: ThreeAndTwo<?, ?>
+                                    ^  ^
+                                    1,2,3
+                                       4,5
+                target: ThreeAndTwo<? extends Three<String, String, String>, ? extends Two<String, String>>
+                                                    ^^^^^^  ^^^^^^  ^^^^^^                 ^^^^^^  ^^^^^^
+                                                    1       2       3                      4       5
+             \s
+                1. path: type argument for A of ThreeAndTwo -> upper bound of wildcard -> type argument for A of Three
+                   source: @Nullable String
+                   target: String
+                   note: the unbounded wildcard ? in ThreeAndTwo<?, ...> has the upper bound of type parameter A of ThreeAndTwo, which is Three<@Nullable String, @Nullable String, @Nullable String> (JLS 5.1.10)
+             \s
+                2. path: type argument for A of ThreeAndTwo -> upper bound of wildcard -> type argument for B of Three
+                   source: @Nullable String
+                   target: String
+                   note: the unbounded wildcard ? in ThreeAndTwo<?, ...> has the upper bound of type parameter A of ThreeAndTwo, which is Three<@Nullable String, @Nullable String, @Nullable String> (JLS 5.1.10)
+             \s
+                3. path: type argument for A of ThreeAndTwo -> upper bound of wildcard -> type argument for C of Three
+                   source: @Nullable String
+                   target: String
+                   note: the unbounded wildcard ? in ThreeAndTwo<?, ...> has the upper bound of type parameter A of ThreeAndTwo, which is Three<@Nullable String, @Nullable String, @Nullable String> (JLS 5.1.10)
+             \s
+                4. path: type argument for B of ThreeAndTwo -> upper bound of wildcard -> type argument for A of Two
+                   source: @Nullable String
+                   target: String
+                   note: the unbounded wildcard ? in ThreeAndTwo<..., ?> has the upper bound of type parameter B of ThreeAndTwo, which is Two<@Nullable String, @Nullable String> (JLS 5.1.10)
+             \s
+                5. path: type argument for B of ThreeAndTwo -> upper bound of wildcard -> type argument for B of Two
+                   source: @Nullable String
+                   target: String
+                   note: the unbounded wildcard ? in ThreeAndTwo<..., ?> has the upper bound of type parameter B of ThreeAndTwo, which is Two<@Nullable String, @Nullable String> (JLS 5.1.10)
+            """,
+            "COLLIDING_INSIDE_A_MARKED_NODE",
+            """
+            incompatible nullability in type argument for A of Pair -> upper bound of wildcard and 4 other differing positions: source has @Nullable TwoAndTwo<?, ?> where target requires TwoAndTwo<?, ?>
+                source: Same<@Nullable TwoAndTwo<?, ?>>
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^
+                             1
+                                                 ^  ^
+                                                 2,3
+                                                    4,5
+                target: Pair<? extends TwoAndTwo<?, ?>, ? extends @Nullable TwoAndTwo<? extends Two<String, String>, ? extends Two<String, String>>>
+                                       ^^^^^^^^^^^^^^^                                              ^^^^^^  ^^^^^^                 ^^^^^^  ^^^^^^
+                                       1                                                            2       3                      4       5
+             \s
+                1. path: type argument for A of Pair -> upper bound of wildcard
+                   source: @Nullable TwoAndTwo<?, ?>
+                   target: TwoAndTwo<?, ?>
+             \s
+                2. path: type argument for B of Pair -> upper bound of wildcard -> type argument for A of TwoAndTwo -> upper bound of wildcard -> type argument for A of Two
+                   source: @Nullable String
+                   target: String
+                   note: the unbounded wildcard ? in TwoAndTwo<?, ...> has the upper bound of type parameter A of TwoAndTwo, which is Two<@Nullable String, @Nullable String> (JLS 5.1.10)
+             \s
+                3. path: type argument for B of Pair -> upper bound of wildcard -> type argument for A of TwoAndTwo -> upper bound of wildcard -> type argument for B of Two
+                   source: @Nullable String
+                   target: String
+                   note: the unbounded wildcard ? in TwoAndTwo<?, ...> has the upper bound of type parameter A of TwoAndTwo, which is Two<@Nullable String, @Nullable String> (JLS 5.1.10)
+             \s
+                4. path: type argument for B of Pair -> upper bound of wildcard -> type argument for B of TwoAndTwo -> upper bound of wildcard -> type argument for A of Two
+                   source: @Nullable String
+                   target: String
+                   note: the unbounded wildcard ? in TwoAndTwo<..., ?> has the upper bound of type parameter B of TwoAndTwo, which is Two<@Nullable String, @Nullable String> (JLS 5.1.10)
+             \s
+                5. path: type argument for B of Pair -> upper bound of wildcard -> type argument for B of TwoAndTwo -> upper bound of wildcard -> type argument for B of Two
+                   source: @Nullable String
+                   target: String
+                   note: the unbounded wildcard ? in TwoAndTwo<..., ?> has the upper bound of type parameter B of TwoAndTwo, which is Two<@Nullable String, @Nullable String> (JLS 5.1.10)
+            """,
+            "FITTING",
+            """
+            incompatible nullability in type argument for A of OneAndTwo -> upper bound of wildcard -> type argument for A of Two and 2 other differing positions: source has @Nullable String where target requires String
+                source: OneAndTwo<?, ?>
+                                  ^  ^
+                                  1  2,3
+                target: OneAndTwo<? extends Two<String, String>, ? extends Two<String, String>>
+                                                ^^^^^^                         ^^^^^^  ^^^^^^
+                                                1                              2       3
+             \s
+                1. path: type argument for A of OneAndTwo -> upper bound of wildcard -> type argument for A of Two
+                   source: @Nullable String
+                   target: String
+                   note: the unbounded wildcard ? in OneAndTwo<?, ...> has the upper bound of type parameter A of OneAndTwo, which is Two<@Nullable String, String> (JLS 5.1.10)
+             \s
+                2. path: type argument for B of OneAndTwo -> upper bound of wildcard -> type argument for A of Two
+                   source: @Nullable String
+                   target: String
+                   note: the unbounded wildcard ? in OneAndTwo<..., ?> has the upper bound of type parameter B of OneAndTwo, which is Two<@Nullable String, @Nullable String> (JLS 5.1.10)
+             \s
+                3. path: type argument for B of OneAndTwo -> upper bound of wildcard -> type argument for B of Two
+                   source: @Nullable String
+                   target: String
+                   note: the unbounded wildcard ? in OneAndTwo<..., ?> has the upper bound of type parameter B of OneAndTwo, which is Two<@Nullable String, @Nullable String> (JLS 5.1.10)
+            """),
+        """
+        static class Two<A extends @Nullable Object, B extends @Nullable Object> {}
+        static class Three<A extends @Nullable Object, B extends @Nullable Object, C extends @Nullable Object> {}
+        static class ThreeAndTwo<A extends Three<@Nullable String, @Nullable String, @Nullable String>, B extends Two<@Nullable String, @Nullable String>> {}
+        static class TwoAndTwo<A extends Two<@Nullable String, @Nullable String>, B extends Two<@Nullable String, @Nullable String>> {}
+        static class OneAndTwo<A extends Two<@Nullable String, String>, B extends Two<@Nullable String, @Nullable String>> {}
+        interface Pair<A extends @Nullable Object, B extends @Nullable Object> {}
+        interface Same<T extends @Nullable Object> extends Pair<T, T> {}
+        static void takeThreeAndTwo(ThreeAndTwo<? extends Three<String, String, String>, ? extends Two<String, String>> t) {}
+        static void takePair(Pair<? extends TwoAndTwo<?, ?>, ? extends @Nullable TwoAndTwo<? extends Two<String, String>, ? extends Two<String, String>>> p) {}
+        static void takeOneAndTwo(OneAndTwo<? extends Two<String, String>, ? extends Two<String, String>> o) {}
+        void colliding(ThreeAndTwo<?, ?> t) {
+          // BUG: Diagnostic matches: COLLIDING
+          takeThreeAndTwo(t);
+        }
+        void collidingInsideAMarkedNode(Same<@Nullable TwoAndTwo<?, ?>> s) {
+          // BUG: Diagnostic matches: COLLIDING_INSIDE_A_MARKED_NODE
+          takePair(s);
+        }
+        void fitting(OneAndTwo<?, ?> o) {
+          // BUG: Diagnostic matches: FITTING
+          takeOneAndTwo(o);
+        }
+        """);
+  }
 }

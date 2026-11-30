@@ -83,7 +83,9 @@ import org.jspecify.annotations.Nullable;
  * no source caret. Two differences below one printed node share its caret, numbered for each. Where
  * a marked node holds another marked node, as where a supertype view puts one type argument of the
  * source at two positions, each node gets its own caret run, on one row per level of nesting with
- * the outermost row first, and its number in a row below its run.
+ * the outermost row first, and its number in a row below its run. A number starts under the first
+ * column of its run, and where it would run into the number before it, it goes on another row
+ * below, still above the carets of the next level.
  *
  * <p>A note explains itself in the entities the message already shows. Where the source wildcard is
  * marked on a printed type, the type the reader wrote or the {@code source supertype} line, the
@@ -347,32 +349,61 @@ final class NullabilityMismatchMessage {
       }
       i++;
     }
-    // one caret row, and one number row where numbered, for each depth of nesting, outermost
-    // first, so a node marked inside a marked node still gets a run of its own
+    // each depth of nesting, outermost first, gets a caret row and, where numbered, number rows
+    // under it, so a node marked inside a marked node still gets a run of its own. A label goes on
+    // the first number row of its depth that leaves a space before it, so two labels never run
+    // together, and a depth's number rows all come before the next depth's caret row
     spans.sort(Comparator.comparingInt(MarkSpan::depth).thenComparingInt(MarkSpan::start));
     List<StringBuilder> rows = new ArrayList<>();
     StringBuilder carets = new StringBuilder();
-    StringBuilder numbers = new StringBuilder();
+    List<StringBuilder> numberRows = new ArrayList<>();
     int depth = -1;
     for (MarkSpan span : spans) {
       if (span.depth() != depth) {
+        addDepthRows(rows, carets, numberRows, numbered);
         depth = span.depth();
         carets = new StringBuilder();
-        numbers = new StringBuilder();
-        rows.add(carets);
-        if (numbered) {
-          rows.add(numbers);
-        }
+        numberRows = new ArrayList<>();
       }
       padTo(carets, span.start()).append("^".repeat(Math.max(span.end() - span.start(), 1)));
+      StringBuilder numbers = null;
+      for (StringBuilder row : numberRows) {
+        if (row.length() < span.start()) {
+          numbers = row;
+          break;
+        }
+      }
+      if (numbers == null) {
+        numbers = new StringBuilder();
+        numberRows.add(numbers);
+      }
       padTo(numbers, span.start()).append(String.join(",", span.indices()));
     }
+    addDepthRows(rows, carets, numberRows, numbered);
     String prefix = "  " + padTo(new StringBuilder(label + ":"), labelWidth + 1) + " ";
     String line = "\n" + prefix + stripped;
     for (StringBuilder row : rows) {
       line += "\n" + " ".repeat(prefix.length()) + row;
     }
     return new MarkedType(line, marks);
+  }
+
+  /**
+   * Adds the rows of one depth of nesting to {@code rows}: its caret row and, where {@code
+   * numbered}, its number rows. Adds nothing where the depth has no caret.
+   */
+  private static void addDepthRows(
+      List<StringBuilder> rows,
+      StringBuilder carets,
+      List<StringBuilder> numberRows,
+      boolean numbered) {
+    if (carets.length() == 0) {
+      return;
+    }
+    rows.add(carets);
+    if (numbered) {
+      rows.addAll(numberRows);
+    }
   }
 
   /** A mark whose start the parse has passed and whose end it has not reached yet. */

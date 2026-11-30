@@ -3,7 +3,6 @@ package com.uber.nullaway.generics;
 import com.google.common.collect.ImmutableList;
 import com.sun.tools.javac.code.Type;
 import java.util.Objects;
-import java.util.function.IntConsumer;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
@@ -90,13 +89,6 @@ final class TypePath {
 
   private static final TypePath ROOT = new TypePath(null, null, 0);
 
-  /**
-   * Called with the number of {@link Step} references each {@link #then} stores in the path it
-   * returns, or {@code null} where nobody listens. A test sets it to show that descending one level
-   * stores one step, not a copy of every step above it.
-   */
-  static @Nullable IntConsumer stepsStoredListener;
-
   /** The path this one extends by {@link #last}, or {@code null} for the root. */
   private final @Nullable TypePath parent;
 
@@ -122,10 +114,6 @@ final class TypePath {
    * it, so descending one level of a type costs the same at any depth.
    */
   TypePath then(Step step) {
-    IntConsumer listener = stepsStoredListener;
-    if (listener != null) {
-      listener.accept(1);
-    }
     return new TypePath(this, step, depth + 1);
   }
 
