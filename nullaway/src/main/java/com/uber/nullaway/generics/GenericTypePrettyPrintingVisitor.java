@@ -284,11 +284,13 @@ final class GenericTypePrettyPrintingVisitor
     if (t.getTypeArguments().nonEmpty()) {
       sb.append('<');
       StringBuilder arguments = new StringBuilder();
-      for (int i = 0; i < t.getTypeArguments().size(); i++) {
-        if (i > 0) {
+      int index = 0;
+      for (Type typeArgument : t.getTypeArguments()) {
+        if (index > 0) {
           arguments.append(", ");
         }
-        arguments.append(descend(TypePath.Step.typeArgument(i, null), t.getTypeArguments().get(i)));
+        arguments.append(descend(TypePath.Step.typeArgument(index, null), typeArgument));
+        index++;
       }
       sb.append(arguments);
       sb.append(">");

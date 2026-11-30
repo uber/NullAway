@@ -8,6 +8,7 @@ import com.sun.tools.javac.code.Type;
 import com.sun.tools.javac.code.Types;
 import com.uber.nullaway.Config;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
@@ -618,12 +619,17 @@ final class NullabilityMismatches {
     TypePath actualPath = path;
     while (declaredForm instanceof Type.ClassType declaredClass
         && actual instanceof Type.ClassType actualClass) {
-      List<Type> formals = declaredClass.getTypeArguments();
-      List<Type> arguments = actualClass.getTypeArguments();
-      for (int i = 0; i < formals.size() && i < arguments.size(); i++) {
-        if (formals.get(i).tsym.equals(typeVariable.tsym)) {
-          return Track.located(arguments.get(i), actualPath.then(typeArgumentStep(actualClass, i)));
+      Iterator<Type> arguments = actualClass.getTypeArguments().iterator();
+      int index = 0;
+      for (Type formal : declaredClass.getTypeArguments()) {
+        if (!arguments.hasNext()) {
+          break;
         }
+        Type argument = arguments.next();
+        if (formal.tsym.equals(typeVariable.tsym)) {
+          return Track.located(argument, actualPath.then(typeArgumentStep(actualClass, index)));
+        }
+        index++;
       }
       declaredForm = declaredClass.getEnclosingType();
       actual = actualClass.getEnclosingType();

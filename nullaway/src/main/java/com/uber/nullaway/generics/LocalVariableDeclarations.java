@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import javax.lang.model.element.ElementKind;
 import org.jspecify.annotations.Nullable;
@@ -54,6 +55,12 @@ final class LocalVariableDeclarations {
    * cache. Tests set it to count the checks; it is {@code null} otherwise.
    */
   @VisibleForTesting static volatile @Nullable Consumer<Tree> acceptanceListener;
+
+  /**
+   * Receives the leaf of each path {@link #onSite} rebuilds. Tests set it to count the rebuilds; it
+   * is {@code null} otherwise.
+   */
+  @VisibleForTesting static volatile @Nullable Consumer<Tree> rebuildListener;
 
   /** The compilation unit {@link #paths} indexes, or {@code null} before the first lookup. */
   private @Nullable CompilationUnitTree unit;
@@ -113,27 +120,46 @@ final class LocalVariableDeclarations {
 
   /**
    * Returns the paths to the values assigned to {@code variable}, a local or resource variable
-   * declared in the compilation unit of {@code site}: its initializer and the right-hand side of
-   * each simple assignment to it, in source order. The variable of an enhanced {@code for} loop
-   * takes each element of the loop's expression without a tree of its own, so only the assignments
-   * to it are returned.
+   * declared in {@code compilationUnit}: its initializer and the right-hand side of each simple
+   * assignment to it, in source order. The variable of an enhanced {@code for} loop takes each
+   * element of the loop's expression without a tree of its own, so only the assignments to it are
+   * returned.
    *
-   * <p>Each path is rebuilt on {@code site} from the deepest tree the two share, so that a path
-   * into the method {@code site} is in shares its enclosing paths with {@code site}. A dataflow run
-   * keyed on the path to that method is then reused rather than repeated.
+   * <p>A path is the one the walk recorded, so its enclosing paths are not those of the site being
+   * analyzed; {@link #onSite} rebuilds it before anything computes a type on it.
    */
-  List<TreePath> assignedValues(Symbol.VarSymbol variable, TreePath site) {
-    indexOnce(site.getCompilationUnit());
-    List<TreePath> recorded = assignedValues.getOrDefault(variable, List.of());
-    IdentityHashMap<Tree, TreePath> siteAncestors = new IdentityHashMap<>();
-    for (TreePath path = site; path != null; path = path.getParentPath()) {
-      siteAncestors.put(path.getLeaf(), path);
-    }
-    List<TreePath> rebuilt = new ArrayList<>(recorded.size());
-    for (TreePath value : recorded) {
-      rebuilt.add(rebuild(value, siteAncestors));
-    }
-    return rebuilt;
+  List<TreePath> assignedValues(Symbol.VarSymbol variable, CompilationUnitTree compilationUnit) {
+    indexOnce(compilationUnit);
+    return assignedValues.getOrDefault(variable, List.of());
+  }
+
+  /**
+   * Returns a function that rebuilds a path {@link #assignedValues} returns on {@code site}, from
+   * the deepest tree the two share, so that a path into the method {@code site} is in shares its
+   * enclosing paths with {@code site}. A dataflow run keyed on the path to that method is then
+   * reused rather than repeated. The ancestors of {@code site} are collected on the first call.
+   */
+  static Function<TreePath, TreePath> onSite(TreePath site) {
+    return new Function<>() {
+      private @Nullable IdentityHashMap<Tree, TreePath> siteAncestors;
+
+      @Override
+      public TreePath apply(TreePath value) {
+        IdentityHashMap<Tree, TreePath> ancestors = siteAncestors;
+        if (ancestors == null) {
+          ancestors = new IdentityHashMap<>();
+          for (TreePath path = site; path != null; path = path.getParentPath()) {
+            ancestors.put(path.getLeaf(), path);
+          }
+          siteAncestors = ancestors;
+        }
+        Consumer<Tree> listener = rebuildListener;
+        if (listener != null) {
+          listener.accept(value.getLeaf());
+        }
+        return rebuild(value, ancestors);
+      }
+    };
   }
 
   /**

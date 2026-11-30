@@ -363,6 +363,115 @@ public class NoteTests extends MismatchMessageTestBase {
         """);
   }
 
+  @Test
+  public void aCapturedWildcardsBoundNamesTypeParametersRatherThanCaptures() {
+    assertMessages(
+        Map.of(
+            "SELF",
+            """
+            incompatible nullability in type argument for T of Self -> upper bound of wildcard: source has @Nullable Comparable<capture of ?> where target requires Comparable<?>
+                source: Self<capture of ?>
+                             ^^^^^^^^^^^^
+                target: Self<? extends Comparable<?>>
+                                       ^^^^^^^^^^^^^
+                note: capture of ? is the captured type argument for T of Self, whose upper bound is @Nullable Comparable<T> (JLS 5.1.10)
+            """,
+            "SUBCLASS_DECLARING_THE_SAME_BOUND",
+            """
+            incompatible nullability in type argument for T of Self -> upper bound of wildcard: source has @Nullable Comparable<capture of ?> where target requires Comparable<?>
+                source: SubSelf<capture of ?>
+                                ^^^^^^^^^^^^
+                target: Self<? extends Comparable<?>>
+                                       ^^^^^^^^^^^^^
+                note: capture of ? is the captured type argument for U of SubSelf, whose upper bound is @Nullable Comparable<U> (JLS 5.1.10)
+            """,
+            "SUBCLASS_DECLARING_ANOTHER_BOUND",
+            """
+            incompatible nullability in type argument for T of Self -> upper bound of wildcard: source has @Nullable Comparable<capture of ?> where target requires Comparable<?>
+                source: NonNullSubSelf<capture of ?>
+                                       ^^^^^^^^^^^^
+                target: Self<? extends Comparable<?>>
+                                       ^^^^^^^^^^^^^
+            """,
+            "BELOW_ROOT_NAMES_NO_HOLDER",
+            """
+            incompatible nullability in type argument for E of List -> upper bound of wildcard -> type argument for B of Base -> upper bound of wildcard -> type argument for T of Self -> upper bound of wildcard: source has @Nullable Comparable<capture of ?> where target requires Comparable<?>
+                source: List<SelfSub>
+                target: List<? extends Base<? extends Self<? extends Comparable<?>>>>
+                                                                     ^^^^^^^^^^^^^
+            """,
+            "INNER",
+            """
+            incompatible nullability in type argument for I of Inner -> upper bound of wildcard: source has @Nullable List<O> where target requires List<?>
+                source: Outer<capture of ?>.Inner<capture of ?>
+                                                  ^^^^^^^^^^^^
+                target: Outer<?>.Inner<? extends List<?>>
+                                                 ^^^^^^^
+                note: capture of ? is the captured type argument for I of Inner, whose upper bound is @Nullable List<O> (JLS 5.1.10)
+            """,
+            "INNER_SUBCLASS",
+            """
+            incompatible nullability in type argument for I of Inner -> upper bound of wildcard: source has @Nullable List<O> where target requires List<?>
+                source: Outer<capture of ?>.NonNullInner<capture of ?>
+                                                         ^^^^^^^^^^^^
+                target: Outer<?>.Inner<? extends List<?>>
+                                                 ^^^^^^^
+            """),
+        """
+        static class Self<T extends @Nullable Comparable<T>> {}
+        static Self<?> makeSelf() {
+          throw new RuntimeException();
+        }
+        static void takeSelf(Self<? extends Comparable<?>> s) {}
+        void self() {
+          // BUG: Diagnostic matches: SELF
+          takeSelf(makeSelf());
+        }
+        static class SubSelf<U extends @Nullable Comparable<U>> extends Self<U> {}
+        static SubSelf<?> makeSubSelf() {
+          throw new RuntimeException();
+        }
+        void subclassDeclaringTheSameBound() {
+          // BUG: Diagnostic matches: SUBCLASS_DECLARING_THE_SAME_BOUND
+          takeSelf(makeSubSelf());
+        }
+        static class NonNullSubSelf<U extends Comparable<U>> extends Self<U> {}
+        static NonNullSubSelf<?> makeNonNullSubSelf() {
+          throw new RuntimeException();
+        }
+        void subclassDeclaringAnotherBound() {
+          // BUG: Diagnostic matches: SUBCLASS_DECLARING_ANOTHER_BOUND
+          takeSelf(makeNonNullSubSelf());
+        }
+        static class Base<B> {}
+        static class SelfSub extends Base<Self<?>> {}
+        static void takeList(List<? extends Base<? extends Self<? extends Comparable<?>>>> l) {}
+        void belowRootNamesNoHolder(List<SelfSub> l) {
+          // BUG: Diagnostic matches: BELOW_ROOT_NAMES_NO_HOLDER
+          takeList(l);
+        }
+        static class Outer<O extends @Nullable Object> {
+          class Inner<I extends @Nullable List<O>> {}
+          class NonNullInner<J extends List<O>> extends Inner<J> {}
+        }
+        static Outer<?>.NonNullInner<?> makeNonNullInner() {
+          throw new RuntimeException();
+        }
+        static Outer<?>.Inner<?> makeInner() {
+          throw new RuntimeException();
+        }
+        static void takeInner(Outer<?>.Inner<? extends List<?>> i) {}
+        void inner() {
+          // BUG: Diagnostic matches: INNER
+          takeInner(makeInner());
+        }
+        void innerSubclass() {
+          // BUG: Diagnostic matches: INNER_SUBCLASS
+          takeInner(makeNonNullInner());
+        }
+        """);
+  }
+
   // The check views SubL<?> as Base, where U is @Nullable, and reports a false positive (#2206); a
   // note giving the bound T of SubL declares would contradict the first line.
   @Test

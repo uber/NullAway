@@ -10,6 +10,7 @@ import com.google.errorprone.fixes.SuggestedFix;
 import com.google.errorprone.util.ASTHelpers;
 import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
@@ -25,8 +26,10 @@ import com.uber.nullaway.Nullness;
 import com.uber.nullaway.handlers.Handler;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.type.TypeKind;
 import org.jspecify.annotations.Nullable;
@@ -137,9 +140,10 @@ import org.jspecify.annotations.Nullable;
  * before the name and declares no other variable. A run that suggests suppressions asks for the
  * suppression instead. A parameter or a field gets the line without the check or the edit: its type
  * is a contract that callers, overriders, and other assignments rely on, and the check that accepts
- * the rewrite consults none of them. A variable of any other kind, such as a pattern variable, gets
- * no source fix, since no check compares its values with a rewritten type. The target fix never
- * gets the edit, since the rewritten variable may be read as a source anywhere in its scope.
+ * the rewrite consults none of them. A parameter of a lambda expression gets no source fix, since
+ * the functional interface fixes its type. A variable of any other kind gets none either; {@link
+ * #FIXABLE_SOURCE_KINDS} gives the reason for each. The target fix never gets the edit, since the
+ * rewritten variable may be read as a source anywhere in its scope.
  *
  * <p>The two candidates differ in what they presume. Writing an explicit bound on a wildcard the
  * source declaration already writes is a mechanical fix of that wildcard, so it is offered wherever
@@ -365,20 +369,29 @@ final class NullabilityMismatchMessage {
    * Returns {@code false} where one value is rejected or its type cannot be computed.
    */
   private boolean valuesAccept(Symbol.VarSymbol variable, Type type) {
-    for (TreePath value :
-        checks.localVariableDeclarations().assignedValues(variable, state.getPath())) {
+    LocalVariableDeclarations declarations = checks.localVariableDeclarations();
+    // a value whose acceptance is kept needs no path, so a path is rebuilt only where the check
+    // runs
+    Function<TreePath, TreePath> onSite = LocalVariableDeclarations.onSite(state.getPath());
+    boolean everyValueAccepts = true;
+    for (TreePath recorded :
+        declarations.assignedValues(variable, state.getPath().getCompilationUnit())) {
       Boolean accepted =
-          checks
-              .localVariableDeclarations()
-              .acceptance(
-                  value.getLeaf(),
-                  type,
-                  () -> checks.acceptsValueOfLocal(type, value, state.withPath(value)));
-      if (!Boolean.TRUE.equals(accepted)) {
+          declarations.acceptance(
+              recorded.getLeaf(),
+              type,
+              () -> {
+                TreePath value = onSite.apply(recorded);
+                return checks.acceptsValueOfLocal(type, value, state.withPath(value));
+              });
+      if (Boolean.FALSE.equals(accepted)) {
         return false;
       }
+      // an unknown value already leaves the fix out; the values after it are still checked so that
+      // their definite results are kept for the next diagnostic that reads the variable
+      everyValueAccepts &= accepted != null;
     }
-    return true;
+    return everyValueAccepts;
   }
 
   /**
@@ -426,10 +439,22 @@ final class NullabilityMismatchMessage {
   }
 
   /**
-   * The kinds of variable that can get a source fix. A local or resource variable gets it where its
-   * values are shown to accept the rewrite, and a parameter or a field gets it unchecked. Any other
-   * kind, such as a pattern variable or a catch parameter, has values no check compares with a
-   * rewritten type, so it gets none.
+   * The kinds of variable that can get a source fix. The type of a local or resource variable is
+   * not a contract, so it gets the fix where each of its values is shown to accept the rewrite. The
+   * type of a parameter or a field is a contract, so it gets the line as text, with no check of its
+   * values and no edit; a parameter of a lambda expression gets none (see {@link
+   * #isLambdaParameter}). The other kinds get none:
+   *
+   * <ul>
+   *   <li>a pattern variable takes its value from the expression the pattern matches, which the
+   *       value check of a local does not cover;
+   *   <li>a catch parameter has a type that takes no type arguments (JLS 8.1.2, 14.20), so it is
+   *       never the source of a generic mismatch;
+   *   <li>an enum constant has the type of its enum, which declares no type parameters (JLS 8.9),
+   *       so no bound written on it can change the mismatch;
+   *   <li>a record component is read through its field or its accessor, so no source expression
+   *       names it.
+   * </ul>
    */
   private static final ImmutableSet<ElementKind> FIXABLE_SOURCE_KINDS =
       Sets.immutableEnumSet(
@@ -449,7 +474,8 @@ final class NullabilityMismatchMessage {
     if (sourceExpression == null
         || !(ASTHelpers.getSymbol(ASTHelpers.stripParentheses(sourceExpression))
             instanceof Symbol.VarSymbol variable)
-        || !FIXABLE_SOURCE_KINDS.contains(variable.getKind())) {
+        || !FIXABLE_SOURCE_KINDS.contains(variable.getKind())
+        || isLambdaParameter(variable)) {
       return null;
     }
     // a member read through a parameterized receiver has a type the declaration does not state,
@@ -465,6 +491,30 @@ final class NullabilityMismatchMessage {
                 state.getPath().getCompilationUnit().getSourceFile())
         ? variable
         : null;
+  }
+
+  /**
+   * Whether {@code variable} is a parameter of a lambda expression enclosing the site being
+   * analyzed, which is where a read of it can be. The functional interface fixes the type of such a
+   * parameter: javac rejects a declared type the function type does not have (JLS 15.27.3), and
+   * NullAway reports one that differs from it only in nullness, as {@code List<? extends Object>}
+   * for {@code List<?>}, as a parameter that does not match the one it overrides. So a rewrite of
+   * its type moves the error rather than fixing it.
+   */
+  private boolean isLambdaParameter(Symbol.VarSymbol variable) {
+    if (variable.getKind() != ElementKind.PARAMETER) {
+      return false;
+    }
+    for (TreePath path = state.getPath(); path != null; path = path.getParentPath()) {
+      if (path.getLeaf() instanceof LambdaExpressionTree lambda) {
+        for (VariableTree parameter : lambda.getParameters()) {
+          if (variable.equals(ASTHelpers.getSymbol(parameter))) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
   }
 
   /**
@@ -736,6 +786,7 @@ final class NullabilityMismatchMessage {
       return capturedWildcardNote(
           capture,
           wildcard,
+          holder == null ? null : holder.type(),
           declaredBoundAgrees ? formalTypeVariable : null,
           owner,
           hidden == null ? null : hidden.bound());
@@ -758,12 +809,13 @@ final class NullabilityMismatchMessage {
       // it instantiates has no named owner. The note says what the bound is and leaves where it
       // came from alone. "in the source" tells it from a wildcard of the target; below the root the
       // ? itself is in a declaration this message does not print
+      Type upperBound = GenericsUtils.wildcardUpperBound(wildcard, state, config, handler);
+      if (printsTypeVariable(upperBound, Type.CapturedType.class::isInstance)) {
+        return null;
+      }
       return String.format(
           "%s in the source%s %s (JLS 5.1.10)",
-          source,
-          hasBound,
-          GenericsChecks.prettyTypeForError(
-              GenericsUtils.wildcardUpperBound(wildcard, state, config, handler), state));
+          source, hasBound, GenericsChecks.prettyTypeForError(upperBound, state));
     }
     if (!declaredBoundAgrees) {
       return null;
@@ -794,17 +846,26 @@ final class NullabilityMismatchMessage {
   /**
    * Returns the note for a captured wildcard: its upper bound as the check compared it, and the
    * type parameter it is the type argument for where the caller names one and the captured wildcard
-   * instantiates that same one.
+   * instantiates that same one; {@code null} where the bound cannot be printed without a capture or
+   * a type parameter the note does not name the class of.
    *
+   * <p>The bound of a capture refers to the captures the class holds as its type arguments, its own
+   * included where the type parameter's bound refers to it, as in {@code Self<T extends
+   * Comparable<T>>}. Each capture among the type arguments of {@code holder} is printed as the type
+   * parameter it instantiates.
+   *
+   * @param holder the printed class type that holds {@code capture} as a type argument, or {@code
+   *     null} where the wildcard sits at no position of a printed type
    * @param formalTypeVariable the type parameter the caret's last step reaches, where its declared
    *     bound agrees with the nullness the check found; {@code null} otherwise
    * @param owner the class of {@code formalTypeVariable}, or {@code null} where it has none
    * @param comparedBound the upper bound of the capture the check compared, or {@code null} where
    *     the check did not go below the capture
    */
-  private String capturedWildcardNote(
+  private @Nullable String capturedWildcardNote(
       Type.CapturedType capture,
       Type.WildcardType wildcard,
+      Type.@Nullable ClassType holder,
       Type.@Nullable TypeVar formalTypeVariable,
       Symbol.@Nullable ClassSymbol owner,
       @Nullable Type comparedBound) {
@@ -813,7 +874,6 @@ final class NullabilityMismatchMessage {
             ? comparedBound
             : GenericsUtils.effectiveWildcardUpperBound(capture, state, config, handler);
     String captured = "capture of " + GenericsChecks.prettyTypeForError(wildcard, state);
-    String bound = GenericsChecks.prettyTypeForError(upperBound, state);
     // WildcardType.bound names the type parameter the wildcard was last substituted for, so it
     // only confirms the caret's type parameter and never names one by itself
     Type.TypeVar instantiated = wildcard.bound;
@@ -821,8 +881,15 @@ final class NullabilityMismatchMessage {
         || owner == null
         || instantiated == null
         || !instantiated.tsym.equals(formalTypeVariable.tsym)) {
-      return String.format(
-          "%s is a captured wildcard whose upper bound is %s (JLS 5.1.10)", captured, bound);
+      String bound = printedCapturedBound(upperBound, holder, null);
+      return bound == null
+          ? null
+          : String.format(
+              "%s is a captured wildcard whose upper bound is %s (JLS 5.1.10)", captured, bound);
+    }
+    String bound = printedCapturedBound(upperBound, holder, owner);
+    if (bound == null) {
+      return null;
     }
     String note =
         String.format(
@@ -835,6 +902,102 @@ final class NullabilityMismatchMessage {
   }
 
   /**
+   * Returns {@code bound} printed with each capture among the type arguments of {@code holder}
+   * replaced by the type parameter it instantiates, or {@code null} where the result still prints a
+   * capture, or prints a type parameter of {@code holder}'s class or of a class enclosing it while
+   * {@code namedClass} is another class or {@code null}.
+   *
+   * @param holder the printed class type whose captures are replaced, or {@code null} for none
+   * @param namedClass the class the note names, or {@code null} where it names none
+   */
+  private @Nullable String printedCapturedBound(
+      Type bound, Type.@Nullable ClassType holder, Symbol.@Nullable ClassSymbol namedClass) {
+    Type printed = bound;
+    if (holder != null) {
+      ListBuffer<Type> from = new ListBuffer<>();
+      ListBuffer<Type> to = new ListBuffer<>();
+      Iterator<Type> formal = holder.tsym.type.getTypeArguments().iterator();
+      for (Type argument : holder.getTypeArguments()) {
+        Type parameter = formal.next();
+        if (argument instanceof Type.CapturedType) {
+          from.append(argument);
+          to.append(parameter);
+        }
+      }
+      // Types.subst finds a capture by identity, ignoring its annotations, and does not descend
+      // into its bound
+      printed =
+          TypeSubstitutionUtils.subst(state.getTypes(), bound, from.toList(), to.toList(), config);
+      Symbol holderClass = holder.tsym;
+      if (!holderClass.equals(namedClass)
+          && printsTypeVariable(
+              printed,
+              t ->
+                  !(t instanceof Type.CapturedType)
+                      && t.tsym.owner instanceof Symbol.ClassSymbol declaring
+                      && holderClass.isEnclosedBy(declaring))) {
+        return null;
+      }
+    }
+    if (printsTypeVariable(printed, Type.CapturedType.class::isInstance)) {
+      return null;
+    }
+    return GenericsChecks.prettyTypeForError(printed, state);
+  }
+
+  /**
+   * Returns whether {@code type} prints a type variable for which {@code matches} holds, a capture
+   * included. A type variable prints as its name, so its bounds are not searched.
+   */
+  private static boolean printsTypeVariable(Type type, Predicate<Type.TypeVar> matches) {
+    return type.accept(
+        new Types.DefaultTypeVisitor<Boolean, @Nullable Void>() {
+          @Override
+          public Boolean visitClassType(Type.ClassType t, @Nullable Void unused) {
+            if (t instanceof Type.IntersectionClassType intersection) {
+              return anyPrints(intersection.getComponents());
+            }
+            return anyPrints(t.getTypeArguments()) || t.getEnclosingType().accept(this, null);
+          }
+
+          private boolean anyPrints(List<? extends Type> types) {
+            for (Type component : types) {
+              if (component.accept(this, null)) {
+                return true;
+              }
+            }
+            return false;
+          }
+
+          @Override
+          public Boolean visitWildcardType(Type.WildcardType t, @Nullable Void unused) {
+            return t.type.accept(this, null);
+          }
+
+          @Override
+          public Boolean visitArrayType(Type.ArrayType t, @Nullable Void unused) {
+            return t.elemtype.accept(this, null);
+          }
+
+          @Override
+          public Boolean visitTypeVar(Type.TypeVar t, @Nullable Void unused) {
+            return matches.test(t);
+          }
+
+          @Override
+          public Boolean visitCapturedType(Type.CapturedType t, @Nullable Void unused) {
+            return matches.test(t);
+          }
+
+          @Override
+          public Boolean visitType(Type t, @Nullable Void unused) {
+            return false;
+          }
+        },
+        null);
+  }
+
+  /**
    * Returns the upper bound the type parameter at {@code index} of {@code holder}'s class declares,
    * with each type argument of {@code holder} that is not a wildcard or a capture substituted for
    * its type parameter. A type parameter whose argument is a wildcard or a capture keeps its name,
@@ -843,13 +1006,13 @@ final class NullabilityMismatchMessage {
    */
   private Type boundWithStatedArgumentsSubstituted(Type.ClassType holder, int index) {
     List<Type> formals = holder.tsym.type.getTypeArguments();
-    List<Type> arguments = holder.getTypeArguments();
     ListBuffer<Type> from = new ListBuffer<>();
     ListBuffer<Type> to = new ListBuffer<>();
-    for (int i = 0; i < arguments.size(); i++) {
-      Type argument = arguments.get(i);
+    Iterator<Type> formal = formals.iterator();
+    for (Type argument : holder.getTypeArguments()) {
+      Type parameter = formal.next();
       if (GenericsUtils.asWildcard(argument) == null && !(argument instanceof Type.CapturedType)) {
-        from.append(formals.get(i));
+        from.append(parameter);
         to.append(argument);
       }
     }
@@ -943,12 +1106,11 @@ final class NullabilityMismatchMessage {
    * wildcard a note means, and a long type the {@code source} line already prints is not repeated.
    */
   private String withOtherTypeArgumentsElided(Type.ClassType holder, int index) {
-    List<Type> typeArguments = holder.getTypeArguments();
     List<String> printed = new ArrayList<>();
-    for (int i = 0; i < typeArguments.size(); i++) {
-      String argument = GenericsChecks.prettyTypeForError(typeArguments.get(i), state);
+    for (Type typeArgument : holder.getTypeArguments()) {
+      String argument = GenericsChecks.prettyTypeForError(typeArgument, state);
       printed.add(
-          i == index || (argument.indexOf('<') < 0 && argument.indexOf('?') < 0)
+          printed.size() == index || (argument.indexOf('<') < 0 && argument.indexOf('?') < 0)
               ? argument
               : "...");
     }

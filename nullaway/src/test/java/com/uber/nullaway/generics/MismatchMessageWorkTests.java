@@ -14,7 +14,8 @@ import org.junit.Test;
  * Building a generic nullability mismatch message walks the compilation unit to find the local
  * variable a fix rewrites. The walk happens at most once per unit, and not at all for a mismatch
  * whose error is suppressed. Whether the check accepts a value of that local against the rewritten
- * type is computed once per value and type, however many diagnostics read the local.
+ * type is computed once per value and type, however many diagnostics read the local, and the path
+ * to a value is rebuilt only where that is computed.
  */
 public class MismatchMessageWorkTests {
 
@@ -53,7 +54,7 @@ public class MismatchMessageWorkTests {
   }
 
   @Test
-  public void eachValueOfALocalIsCheckedOnceForEveryDiagnosticThatReadsIt() {
+  public void eachValueOfALocalIsCheckedOnceHoweverManyDiagnosticsReadIt() {
     List<String> checks = Collections.synchronizedList(new ArrayList<>());
     LocalVariableDeclarations.acceptanceListener = value -> checks.add(value.toString());
     try {
@@ -108,6 +109,45 @@ public class MismatchMessageWorkTests {
             "List.of(\"b\")",
             "List.of(\"b\")",
             "List.of(\"b\")");
+  }
+
+  @Test
+  public void aValuePathIsRebuiltOnlyWhereItsAcceptanceIsComputed() {
+    List<String> rebuilds = Collections.synchronizedList(new ArrayList<>());
+    LocalVariableDeclarations.rebuildListener = value -> rebuilds.add(value.toString());
+    try {
+      compile(
+          """
+          import org.jspecify.annotations.NullMarked;
+          import org.jspecify.annotations.Nullable;
+          @NullMarked
+          class Test {
+            interface Source<T extends @Nullable Object> {
+              T get();
+            }
+            static void take(Source<? extends Object> s) {}
+            void lambdaInitializer(Source<String> a, Source<Integer> b) {
+              Source<?> s = () -> "x";
+              s = a;
+              s = b;
+              // BUG: Diagnostic contains: incompatible nullability
+              take(s);
+              // BUG: Diagnostic contains: incompatible nullability
+              take(s);
+              // BUG: Diagnostic contains: incompatible nullability
+              take(s);
+            }
+          }
+          """);
+    } finally {
+      LocalVariableDeclarations.rebuildListener = null;
+    }
+    assertWithMessage(
+            "value paths rebuilt; the acceptance of a and b is kept after the first read, and that"
+                + " of the lambda is unknown, so only the lambda is checked again")
+        .that(rebuilds)
+        .containsExactly("()->\"x\"", "a", "b", "()->\"x\"", "()->\"x\"")
+        .inOrder();
   }
 
   @Test

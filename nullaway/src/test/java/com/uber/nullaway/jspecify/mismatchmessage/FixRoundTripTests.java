@@ -47,11 +47,11 @@ import org.junit.rules.TemporaryFolder;
  * that NullAway accepts where the fix claims it does. A {@code declare <name> as <type>} line is
  * applied by writing {@code <type>} in place of the declared type of {@code <name>} and of the
  * nullable annotations among its modifiers, and the Error Prone edit as {@code -XepPatchChecks}
- * applies it. A fix of the source, as a line or as the edit, has to leave no generic mismatch on
- * any line that names the rewritten variable: its declaration, its initializer, every assignment to
- * it, and the reported read. A fix of the target, the variable declared on the reported line, has
- * to leave none on that line; a later read of the variable may still reject it, which is what
- * {@code possible} says.
+ * applies it. A fix of the source, as a line or as the edit, has to leave no generic mismatch, and
+ * no override whose type arguments differ in nullness, on any line that names the rewritten
+ * variable: its declaration, its initializer, every assignment to it, and the reported read. A fix
+ * of the target, the variable declared on the reported line, has to leave none on that line; a
+ * later read of the variable may still reject it, which is what {@code possible} says.
  */
 public class FixRoundTripTests {
 
@@ -59,6 +59,9 @@ public class FixRoundTripTests {
 
   /** The first words of every generic nullability mismatch message. */
   private static final String MISMATCH = "incompatible nullability in ";
+
+  /** The end of the first line of a report of an override whose type arguments differ. */
+  private static final String OVERRIDE_MISMATCH = "which has mismatched type parameter nullability";
 
   private static final Pattern FIX_LINE = Pattern.compile("declare (\\w+) as (.+)$");
 
@@ -424,6 +427,18 @@ public class FixRoundTripTests {
   }
 
   @Test
+  public void sourceFixOfAnExplicitlyTypedLambdaParameter() {
+    assertRoundTrip(
+        """
+        interface Sink<T extends @Nullable Object> {
+          void accept(T t);
+        }
+        static void take(Collection<? extends Object> c) {}
+        Sink<List<?>> sink = (List<?> l) -> take(l);
+        """);
+  }
+
+  @Test
   public void sourceFixOfAField() {
     assertRoundTrip(
         """
@@ -536,7 +551,7 @@ public class FixRoundTripTests {
                         + " `%s` of the diagnostic\n%s\nto get\n%s",
                     mismatch.getLineNumber(), line.trim(), message, rewritten)
                 .that(
-                    mismatches(after).stream()
+                    genericErrors(after).stream()
                         .filter(d -> d.getLineNumber() == mismatch.getLineNumber())
                         .map(d -> d.getMessage(Locale.ROOT))
                         .toList())
@@ -584,7 +599,7 @@ public class FixRoundTripTests {
   private static List<String> mismatchesNaming(
       List<Diagnostic<? extends JavaFileObject>> diagnostics, String source, List<String> names) {
     List<String> lines = source.lines().toList();
-    return mismatches(diagnostics).stream()
+    return genericErrors(diagnostics).stream()
         .filter(
             d ->
                 names.stream()
@@ -664,6 +679,21 @@ public class FixRoundTripTests {
       List<Diagnostic<? extends JavaFileObject>> diagnostics) {
     return diagnostics.stream()
         .filter(d -> d.getMessage(Locale.ROOT).contains("[NullAway] " + MISMATCH))
+        .toList();
+  }
+
+  /**
+   * Returns the generic mismatches among {@code diagnostics} and the reports of a parameter or a
+   * return type whose type arguments differ in nullness from those of the method it overrides, the
+   * error a rewritten parameter type can move to.
+   */
+  private static List<Diagnostic<? extends JavaFileObject>> genericErrors(
+      List<Diagnostic<? extends JavaFileObject>> diagnostics) {
+    return diagnostics.stream()
+        .filter(
+            d ->
+                d.getMessage(Locale.ROOT).contains("[NullAway] " + MISMATCH)
+                    || d.getMessage(Locale.ROOT).contains(OVERRIDE_MISMATCH))
         .toList();
   }
 

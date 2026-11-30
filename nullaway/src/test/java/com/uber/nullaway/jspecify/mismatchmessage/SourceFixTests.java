@@ -354,8 +354,6 @@ public class SourceFixTests extends MismatchMessageTestBase {
         """);
   }
 
-  // The printer drops @Tainted and the custom nullable @CanBeNull from the printed types, so
-  // TAINTED and CUSTOM_NULLABLE differ from PLAIN only by the missing fix line.
   @Test
   public void aPatternVariableGetsNoSourceFix() {
     assertMessages(
@@ -407,6 +405,52 @@ public class SourceFixTests extends MismatchMessageTestBase {
         """);
   }
 
+  @Test
+  public void aLambdaParameterGetsNoSourceFix() {
+    assertMessages(
+        Map.of(
+            "NO_FIX",
+            """
+            incompatible nullability in type argument for E of Collection -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                source: List<?>
+                             ^
+                target: Collection<? extends Object>
+                                             ^^^^^^
+                note: the unbounded wildcard ? in List<?> has the upper bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
+            """,
+            "METHOD_PARAMETER",
+            """
+            incompatible nullability in type argument for E of Collection -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                source: List<?>
+                             ^
+                target: Collection<? extends Object>
+                                             ^^^^^^
+                note: the unbounded wildcard ? in List<?> has the upper bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
+                possible fix: declare l as List<? extends Object>
+            """),
+        """
+        interface Sink<T extends @Nullable Object> {
+          void accept(T t);
+        }
+        static void take(Collection<? extends Object> c) {}
+        // BUG: Diagnostic matches: NO_FIX
+        Sink<List<?>> explicitlyTyped = (List<?> l) -> take(l);
+        // BUG: Diagnostic matches: NO_FIX
+        Sink<List<?>> implicitlyTyped = l -> take(l);
+        Sink<List<?>> block =
+            (List<?> l) -> {
+              // BUG: Diagnostic matches: NO_FIX
+              take(l);
+            };
+        void methodParameter(List<?> l) {
+          // BUG: Diagnostic matches: METHOD_PARAMETER
+          take(l);
+        }
+        """);
+  }
+
+  // The printer drops @Tainted and the custom nullable @CanBeNull from the printed types, so
+  // TAINTED and CUSTOM_NULLABLE differ from PLAIN only by the missing fix line.
   @Test
   public void theFixIsWithheldWhereItsPrintedFormWouldDropAnAnnotation() {
     CompilationTestHelper helper =
