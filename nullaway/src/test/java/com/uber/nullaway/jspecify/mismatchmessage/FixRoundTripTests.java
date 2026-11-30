@@ -251,6 +251,143 @@ public class FixRoundTripTests {
   }
 
   @Test
+  public void conditionalWithABranchThatRejectsTheRewrite() {
+    assertRoundTrip(
+        """
+        static void take(Collection<? extends Object> c) {}
+        static List<?> make() {
+          throw new RuntimeException();
+        }
+        void test(boolean flag) {
+          List<?> l = flag ? new ArrayList<String>() : make();
+          take(l);
+        }
+        """);
+  }
+
+  @Test
+  public void nestedConditionalWithABranchThatRejectsTheRewrite() {
+    assertRoundTrip(
+        """
+        static void take(Collection<? extends Object> c) {}
+        static List<?> make() {
+          throw new RuntimeException();
+        }
+        void test(boolean flag, boolean other) {
+          List<?> l = (flag ? new ArrayList<String>() : (other ? new ArrayList<Integer>() : make()));
+          take(l);
+        }
+        """);
+  }
+
+  @Test
+  public void conditionalWhoseBranchesAcceptTheRewrite() {
+    assertRoundTrip(
+        """
+        static void take(Collection<? extends Object> c) {}
+        void test(boolean flag) {
+          List<?> l = flag ? new ArrayList<String>() : new ArrayList<Integer>();
+          take(l);
+        }
+        """);
+  }
+
+  @Test
+  public void lambdaInitializer() {
+    assertRoundTrip(
+        """
+        interface Source<T extends @Nullable Object> {
+          T get();
+        }
+        static void take(Source<? extends Object> s) {}
+        void test() {
+          Source<?> s = () -> null;
+          take(s);
+        }
+        """);
+  }
+
+  @Test
+  public void resourceVariableWhoseInitializerRejectsTheRewrite() {
+    assertRoundTrip(
+        """
+        static class Res<T extends @Nullable Object> implements AutoCloseable {
+          @Override
+          public void close() {}
+        }
+        static void take(Res<? extends Object> resource) {}
+        static Res<?> open() {
+          throw new RuntimeException();
+        }
+        void test() {
+          try (Res<?> r = open()) {
+            take(r);
+          }
+        }
+        """);
+  }
+
+  @Test
+  public void resourceVariableWhoseInitializerAcceptsTheRewrite() {
+    assertRoundTrip(
+        """
+        static class Res<T extends @Nullable Object> implements AutoCloseable {
+          @Override
+          public void close() {}
+        }
+        static void take(Res<? extends Object> resource) {}
+        void test() {
+          try (Res<?> r = new Res<String>()) {
+            take(r);
+          }
+        }
+        """);
+  }
+
+  @Test
+  public void loopVariable() {
+    assertRoundTrip(
+        """
+        static void take(Collection<? extends Object> c) {}
+        void test(List<List<?>> lists) {
+          for (List<?> l : lists) {
+            take(l);
+          }
+        }
+        """);
+  }
+
+  @Test
+  public void loopVariableReassignedToAValueThatRejectsTheRewrite() {
+    assertRoundTrip(
+        """
+        static void take(Collection<? extends Object> c) {}
+        static List<?> make() {
+          throw new RuntimeException();
+        }
+        void test(List<List<?>> lists) {
+          for (List<?> l : lists) {
+            l = make();
+            take(l);
+          }
+        }
+        """);
+  }
+
+  @Test
+  public void rawInitializer() {
+    assertRoundTrip(
+        """
+        static void take(Collection<? extends Object> c) {}
+        @SuppressWarnings("rawtypes")
+        void test(List raw) {
+          List<?> l = raw;
+          take(l);
+        }
+        """);
+  }
+
+  @Test
   public void sourceFixOfAParameter() {
     assertRoundTrip(
         """

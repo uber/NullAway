@@ -27,15 +27,17 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Finds the declaration of a local variable of the compilation unit being analyzed. A pattern or
- * resource variable is not one, since javac gives each its own element kind, so it is never found.
+ * resource variable is not one, since javac gives each its own element kind, so it is never found;
+ * the values assigned to a resource variable are recorded all the same.
  *
  * <p>The first lookup in a compilation unit walks it once and indexes every local variable
  * declaration it holds; later lookups in the same unit read the index, so a unit with many
  * diagnostics is walked once rather than once per diagnostic. The same walk notes the declarations
  * that share their type tree with another variable, as each variable of {@code List<?> a, b;} does,
  * or its element type, as {@code a} and {@code b} of {@code List<?> a, b[];} do, and records the
- * values assigned to each local: its initializer and the right-hand side of each {@code l = expr}.
- * {@link #clear} drops the index, which otherwise keeps the trees of the unit alive.
+ * values assigned to each local or resource variable: its initializer and the right-hand side of
+ * each {@code l = expr}. {@link #clear} drops the index, which otherwise keeps the trees of the
+ * unit alive.
  */
 final class LocalVariableDeclarations {
 
@@ -57,8 +59,9 @@ final class LocalVariableDeclarations {
   private final Set<VariableTree> sharingTypeTree = Sets.newIdentityHashSet();
 
   /**
-   * The paths to the initializer of each local of the indexed unit and to the right-hand side of
-   * each simple assignment to it, in source order. A local with neither has no entry.
+   * The paths to the initializer of each local or resource variable of the indexed unit and to the
+   * right-hand side of each simple assignment to it, in source order. A variable with neither has
+   * no entry.
    */
   private final Map<Symbol, List<TreePath>> assignedValues = new HashMap<>();
 
@@ -73,9 +76,7 @@ final class LocalVariableDeclarations {
     if (variable.getKind() != ElementKind.LOCAL_VARIABLE) {
       return null;
     }
-    if (unit != compilationUnit) {
-      index(compilationUnit);
-    }
+    indexOnce(compilationUnit);
     return paths.get(variable);
   }
 
@@ -88,20 +89,26 @@ final class LocalVariableDeclarations {
   }
 
   /**
-   * Returns the paths to the values assigned to {@code variable}, a local variable of the
-   * compilation unit last passed to {@link #find}: its initializer and the right-hand side of each
-   * simple assignment to it, in source order. Returns {@code null} for the variable of an enhanced
-   * {@code for} loop, which takes each element of the loop's expression without a tree of its own.
-   *
-   * <p>Each path is rebuilt on {@code site}, a path into the same compilation unit, from the
-   * deepest tree the two share, so that a path into the method {@code site} is in shares its
-   * enclosing paths with {@code site}. A dataflow run keyed on the path to that method is then
-   * reused rather than repeated.
+   * Whether {@code variable}, a local variable of the compilation unit last indexed, is the
+   * variable of an enhanced {@code for} loop.
    */
-  @Nullable List<TreePath> assignedValues(Symbol.VarSymbol variable, TreePath site) {
-    if (loopVariables.contains(variable)) {
-      return null;
-    }
+  boolean isLoopVariable(Symbol.VarSymbol variable) {
+    return loopVariables.contains(variable);
+  }
+
+  /**
+   * Returns the paths to the values assigned to {@code variable}, a local or resource variable
+   * declared in the compilation unit of {@code site}: its initializer and the right-hand side of
+   * each simple assignment to it, in source order. The variable of an enhanced {@code for} loop
+   * takes each element of the loop's expression without a tree of its own, so only the assignments
+   * to it are returned.
+   *
+   * <p>Each path is rebuilt on {@code site} from the deepest tree the two share, so that a path
+   * into the method {@code site} is in shares its enclosing paths with {@code site}. A dataflow run
+   * keyed on the path to that method is then reused rather than repeated.
+   */
+  List<TreePath> assignedValues(Symbol.VarSymbol variable, TreePath site) {
+    indexOnce(site.getCompilationUnit());
     List<TreePath> recorded = assignedValues.getOrDefault(variable, List.of());
     IdentityHashMap<Tree, TreePath> siteAncestors = new IdentityHashMap<>();
     for (TreePath path = site; path != null; path = path.getParentPath()) {
@@ -149,6 +156,14 @@ final class LocalVariableDeclarations {
     return base;
   }
 
+  /**
+   * Whether {@code symbol} is a local or resource variable, the kinds whose values are recorded.
+   */
+  static boolean isLocalOrResource(Symbol symbol) {
+    return symbol.getKind() == ElementKind.LOCAL_VARIABLE
+        || symbol.getKind() == ElementKind.RESOURCE_VARIABLE;
+  }
+
   /** Forgets the indexed compilation unit. */
   void clear() {
     unit = null;
@@ -157,6 +172,13 @@ final class LocalVariableDeclarations {
     sharingTypeTree.clear();
     assignedValues.clear();
     loopVariables.clear();
+  }
+
+  /** Indexes {@code compilationUnit} unless it is the unit indexed last. */
+  private void indexOnce(CompilationUnitTree compilationUnit) {
+    if (unit != compilationUnit) {
+      index(compilationUnit);
+    }
   }
 
   private void index(CompilationUnitTree compilationUnit) {
@@ -170,6 +192,11 @@ final class LocalVariableDeclarations {
       @Override
       public @Nullable Void visitVariable(VariableTree variable, @Nullable Void unused) {
         Symbol symbol = ASTHelpers.getSymbol(variable);
+        // the initializer of a resource variable, which is implicitly final, is its only value
+        ExpressionTree initializer = variable.getInitializer();
+        if (initializer != null && symbol != null && isLocalOrResource(symbol)) {
+          recordValue(symbol, initializer);
+        }
         if (symbol != null && symbol.getKind() == ElementKind.LOCAL_VARIABLE) {
           paths.put(symbol, getCurrentPath());
           Tree typeTree = baseTypeTree(variable.getType());
@@ -179,10 +206,6 @@ final class LocalVariableDeclarations {
               sharingTypeTree.add(first);
               sharingTypeTree.add(variable);
             }
-          }
-          ExpressionTree initializer = variable.getInitializer();
-          if (initializer != null) {
-            recordValue(symbol, initializer);
           }
           // a loop body cannot be a declaration, so a declaration under the loop is its variable
           if (getCurrentPath().getParentPath().getLeaf() instanceof EnhancedForLoopTree) {
@@ -195,7 +218,7 @@ final class LocalVariableDeclarations {
       @Override
       public @Nullable Void visitAssignment(AssignmentTree assignment, @Nullable Void unused) {
         Symbol symbol = ASTHelpers.getSymbol(assignment.getVariable());
-        if (symbol != null && symbol.getKind() == ElementKind.LOCAL_VARIABLE) {
+        if (symbol != null && isLocalOrResource(symbol)) {
           recordValue(symbol, assignment.getExpression());
         }
         return super.visitAssignment(assignment, null);

@@ -65,7 +65,8 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
   }
 
   @Test
-  public void aMismatchFixableOnEitherSideListsBothFixesUnlessAValueOfTheSourceRejectsItsFix() {
+  public void
+      aMismatchFixableOnEitherSideListsTheSourceFixOnlyWhereEveryValueOfTheSourceAcceptsIt() {
     assertMessages(
         Map.of(
             "BOTH",
@@ -80,6 +81,19 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
                   if list never holds null: declare list as List<? extends Object>
                   if it may: declare c as Collection<? extends @Nullable Object>
               Did you mean 'List<? extends Object> list = new ArrayList<String>();'?
+            """,
+            "BOTH_FOR_A_CONDITIONAL",
+            """
+            incompatible nullability in type argument for E of Collection -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                source: List<?>
+                             ^
+                target: Collection<? extends Object>
+                                             ^^^^^^
+                note: the unbounded wildcard ? in List<?> has the upper bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
+                possible fixes:
+                  if list never holds null: declare list as List<? extends Object>
+                  if it may: declare c as Collection<? extends @Nullable Object>
+              Did you mean 'List<? extends Object> list = flag ? new ArrayList<String>() : new ArrayList<Integer>();'?
             """,
             "BOTH_WITHOUT_EDIT",
             """
@@ -102,39 +116,75 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
                                              ^^^^^^
                 note: the unbounded wildcard ? in List<?> has the upper bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
                 possible fix: declare c as Collection<? extends @Nullable Object>
+            """,
+            "TARGET_ONLY_FOR_A_LAMBDA",
+            """
+            incompatible nullability in type argument for T of Source -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                source: Source<?>
+                               ^
+                target: Source<? extends Object>
+                                         ^^^^^^
+                note: the unbounded wildcard ? in Source<?> has the upper bound of type parameter T of Source, which is @Nullable Object (JLS 5.1.10)
+                possible fix: declare s as Source<? extends @Nullable Object>
             """),
         """
+        interface Source<T extends @Nullable Object> {
+          T get();
+        }
         static List<?> make() {
           throw new RuntimeException();
         }
-        void valuesAcceptTheSourceFix() {
+        void initializerAccepts() {
           List<?> list = new ArrayList<String>();
           // BUG: Diagnostic matches: BOTH
           Collection<? extends Object> c = list;
           c.hashCode();
         }
-        void aValueOfUnknownTypeKeepsTheSourceFixWithoutItsEdit(boolean flag, List raw) {
+        void eachBranchOfAConditionalAccepts(boolean flag) {
           List<?> list = flag ? new ArrayList<String>() : new ArrayList<Integer>();
-          // BUG: Diagnostic matches: BOTH_WITHOUT_EDIT
+          // BUG: Diagnostic matches: BOTH_FOR_A_CONDITIONAL
           Collection<? extends Object> c = list;
           c.hashCode();
-          List<?> fromRaw = raw;
-          // BUG: Diagnostic contains: if fromRaw never holds null: declare fromRaw as List<? extends Object>
-          Collection<? extends Object> d = fromRaw;
-          d.hashCode();
         }
-        void aLoopVariableKeepsTheSourceFixWithoutItsEdit(List<List<?>> lists) {
+        @SuppressWarnings("rawtypes")
+        void rawInitializer(List raw) {
+          List<?> fromRaw = raw;
+          // BUG: Diagnostic contains: Did you mean 'List<? extends Object> fromRaw = raw;'?
+          Collection<? extends Object> c = fromRaw;
+          c.hashCode();
+        }
+        void loopVariable(List<List<?>> lists) {
           for (List<?> list : lists) {
             // BUG: Diagnostic matches: BOTH_WITHOUT_EDIT
             Collection<? extends Object> c = list;
             c.hashCode();
           }
         }
-        void initializerRejectsTheSourceFix() {
+        void initializerRejects() {
           List<?> list = make();
           // BUG: Diagnostic matches: TARGET_ONLY
           Collection<? extends Object> c = list;
           c.hashCode();
+        }
+        void aBranchOfAConditionalRejects(boolean flag) {
+          List<?> list = flag ? new ArrayList<String>() : make();
+          // BUG: Diagnostic matches: TARGET_ONLY
+          Collection<? extends Object> c = list;
+          c.hashCode();
+        }
+        void loopVariableReassignedToAValueThatRejects(List<List<?>> lists) {
+          for (List<?> list : lists) {
+            list = make();
+            // BUG: Diagnostic matches: TARGET_ONLY
+            Collection<? extends Object> c = list;
+            c.hashCode();
+          }
+        }
+        void lambdaInitializer() {
+          Source<?> source = () -> "a";
+          // BUG: Diagnostic matches: TARGET_ONLY_FOR_A_LAMBDA
+          Source<? extends Object> s = source;
+          s.hashCode();
         }
         """);
   }

@@ -121,18 +121,22 @@ import org.jspecify.annotations.Nullable;
  * under {@code possible fixes}, the source first, each with the condition under which it is the
  * right one.
  *
- * <p>The source fix of a local variable of the compilation unit being analyzed is checked once
- * more: the rewrite makes the local's type less nullable, so the values assigned to it, its
- * initializer and the right-hand side of each assignment to it, are the only pseudo-assignments it
- * can break. Where the check rejects one of them against the rewritten type, the source fix is not
- * offered. Only the source fix comes with an Error Prone fix that makes the edit, and only where
- * the check accepts every one of those values, the local is not a pattern, resource, or enhanced
- * {@code for} variable, and its declaration writes its type out before the name and declares no
- * other variable. A run that suggests suppressions asks for the suppression instead. A parameter or
- * a field gets the line without the edit: its type is a contract that callers, overriders, and
- * other assignments rely on, and the check that accepts the rewrite consults none of them. The
- * target fix never gets the edit, since the rewritten variable may be read as a source anywhere in
- * its scope.
+ * <p>The source fix of a local or resource variable of the compilation unit being analyzed is
+ * checked once more: the rewrite makes the variable's type less nullable, so the values assigned to
+ * it, its initializer and the right-hand side of each assignment to it, are the only
+ * pseudo-assignments it can break. The source fix is offered only where the check is shown to
+ * accept each of them against the rewritten type. Each branch of a conditional expression counts as
+ * a value of its own, and a raw value is accepted, as the check skips it. A lambda, a method
+ * reference, or a generic call or diamond whose inference the check has not run yet cannot be shown
+ * accepted, so a variable holding one gets no source fix. The elements an enhanced {@code for} loop
+ * gives its variable count as accepted, since no generic check compares them with its type. Only
+ * the source fix comes with an Error Prone fix that makes the edit, and only where the variable is
+ * a local other than a pattern or enhanced {@code for} variable, and its declaration writes its
+ * type out before the name and declares no other variable. A run that suggests suppressions asks
+ * for the suppression instead. A parameter or a field gets the line without the check or the edit:
+ * its type is a contract that callers, overriders, and other assignments rely on, and the check
+ * that accepts the rewrite consults none of them. The target fix never gets the edit, since the
+ * rewritten variable may be read as a source anywhere in its scope.
  *
  * <p>The two candidates differ in what they presume. Writing an explicit bound on a wildcard the
  * source declaration already writes is a mechanical fix of that wildcard, so it is offered wherever
@@ -283,21 +287,19 @@ final class NullabilityMismatchMessage {
     Type rewrittenSourceType =
         sourceVariable == null ? null : sourceTypeFix(targetType, sourceType, mismatches);
     TreePath sourceDeclaration = null;
-    Boolean valuesAccept = null;
-    if (sourceVariable != null && rewrittenSourceType != null) {
-      // the type of a parameter or a field is a contract that callers, overriders, and other
-      // assignments rely on, and the check that accepts the rewrite consults none of them
-      sourceDeclaration =
-          checks
-              .localVariableDeclarations()
-              .find(sourceVariable, state.getPath().getCompilationUnit());
-      if (sourceDeclaration != null) {
-        valuesAccept = valuesAccept(sourceVariable, rewrittenSourceType);
-        if (Boolean.FALSE.equals(valuesAccept)) {
-          // a value the local already holds rejects the rewrite, so the fix would only move the
-          // error
-          rewrittenSourceType = null;
-        }
+    // the type of a parameter or a field is a contract that callers, overriders, and other
+    // assignments rely on, and the check that accepts the rewrite consults none of them
+    if (sourceVariable != null
+        && rewrittenSourceType != null
+        && LocalVariableDeclarations.isLocalOrResource(sourceVariable)) {
+      if (valuesAccept(sourceVariable, rewrittenSourceType)) {
+        sourceDeclaration =
+            checks
+                .localVariableDeclarations()
+                .find(sourceVariable, state.getPath().getCompilationUnit());
+      } else {
+        // a value the variable holds rejects the rewrite, or may, so the fix could move the error
+        rewrittenSourceType = null;
       }
     }
     Symbol.VarSymbol targetVariable =
@@ -319,7 +321,9 @@ final class NullabilityMismatchMessage {
             .append("\n  possible fix: ")
             .append(declaration(sourceVariable, rewrittenSourceType));
       }
-      if (sourceDeclaration != null && Boolean.TRUE.equals(valuesAccept)) {
+      // no check compares the loop's elements with the rewritten type, so no edit is shown to hold
+      if (sourceDeclaration != null
+          && !checks.localVariableDeclarations().isLoopVariable(sourceVariable)) {
         addSourceFixEdit(fixes, sourceDeclaration, rewrittenSourceType);
       }
     } else if (targetVariable != null && rewrittenTargetType != null) {
@@ -341,29 +345,20 @@ final class NullabilityMismatchMessage {
   }
 
   /**
-   * Whether the check accepts against {@code type} every value assigned to {@code variable}, a
-   * local variable of the compilation unit being analyzed: its initializer and the right-hand side
-   * of each assignment to it. Returns {@code false} where one of them rejects {@code type}, and
-   * otherwise {@code null} where the type of one cannot be computed or {@code variable} is the
-   * variable of an enhanced {@code for} loop.
+   * Whether the check is shown to accept against {@code type} every value assigned to {@code
+   * variable}, a local or resource variable of the compilation unit being analyzed: its initializer
+   * and the right-hand side of each assignment to it. The elements an enhanced {@code for} loop
+   * gives its variable count as accepted, since no generic check compares them with its type.
+   * Returns {@code false} where one value is rejected or its type cannot be computed.
    */
-  private @Nullable Boolean valuesAccept(Symbol.VarSymbol variable, Type type) {
-    List<TreePath> values =
-        checks.localVariableDeclarations().assignedValues(variable, state.getPath());
-    if (values == null) {
-      return null;
-    }
-    Boolean result = true;
-    for (TreePath value : values) {
-      Boolean accepted = checks.acceptsValueOfLocal(type, value, state.withPath(value));
-      if (Boolean.FALSE.equals(accepted)) {
+  private boolean valuesAccept(Symbol.VarSymbol variable, Type type) {
+    for (TreePath value :
+        checks.localVariableDeclarations().assignedValues(variable, state.getPath())) {
+      if (!Boolean.TRUE.equals(checks.acceptsValueOfLocal(type, value, state.withPath(value)))) {
         return false;
       }
-      if (accepted == null) {
-        result = null;
-      }
     }
-    return result;
+    return true;
   }
 
   /**

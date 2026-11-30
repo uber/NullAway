@@ -267,6 +267,10 @@ public class FixTests {
                 List<?> l = b ? x : y;
                 take(l);
               }
+              void conditionalWithABranchThatRejects(boolean b, List<String> x) {
+                List<?> l = (b ? x : (b ? x : make()));
+                take(l);
+              }
               void lambda() {
                 Supplier<?> s = () -> "a";
                 takeSupplier(s);
@@ -333,7 +337,11 @@ public class FixTests {
                 l = List.of("a");
               }
               void conditional(boolean b, List<String> x, List<String> y) {
-                List<?> l = b ? x : y;
+                List<? extends Object> l = b ? x : y;
+                take(l);
+              }
+              void conditionalWithABranchThatRejects(boolean b, List<String> x) {
+                List<?> l = (b ? x : (b ? x : make()));
                 take(l);
               }
               void lambda() {

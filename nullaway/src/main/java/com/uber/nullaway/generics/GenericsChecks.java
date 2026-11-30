@@ -1022,30 +1022,53 @@ public final class GenericsChecks {
   /**
    * Whether the check of {@link #checkTypeParameterNullnessForAssignability} accepts {@code value}
    * assigned to a local variable of type {@code localType}, for a type other than the local's
-   * declared one.
+   * declared one. A conditional expression is accepted where each of its branches is, as {@link
+   * #checkTypeParameterNullnessForConditionalExpression} checks each branch against the type of the
+   * local; a raw value is accepted, as the check skips it.
    *
    * @param localType the type to check the value against
    * @param value the path to the initializer of the local or the right-hand side of an assignment
    *     to it
    * @param state the visitor state
-   * @return {@code null} where the type of {@code value} cannot be computed without changing what
-   *     the check later computes for it: a lambda, a method reference, or a conditional expression,
-   *     which take their types from the target; a generic call or diamond whose inference the check
-   *     has not yet run, since running it against {@code localType} would cache the result for the
-   *     declared type's check; and a value whose type is raw
+   * @return {@code false} where the check rejects {@code value} or a branch of it, and otherwise
+   *     {@code null} where the type of {@code value} or of a branch cannot be computed without
+   *     changing what the check later computes for it: a lambda or a method reference, which takes
+   *     its type from the target, and a generic call or diamond whose inference the check has not
+   *     yet run, since running it against {@code localType} would cache the result for the declared
+   *     type's check
    */
   @Nullable Boolean acceptsValueOfLocal(Type localType, TreePath value, VisitorState state) {
-    ExpressionTree expression = ASTHelpers.stripParentheses((ExpressionTree) value.getLeaf());
+    TreePath path = value;
+    while (path.getLeaf() instanceof ParenthesizedTree parenthesized) {
+      path = new TreePath(path, parenthesized.getExpression());
+    }
+    ExpressionTree expression = (ExpressionTree) path.getLeaf();
+    if (expression instanceof ConditionalExpressionTree conditional) {
+      Boolean trueBranch =
+          acceptsValueOfLocal(
+              localType, new TreePath(path, conditional.getTrueExpression()), state);
+      if (Boolean.FALSE.equals(trueBranch)) {
+        return false;
+      }
+      Boolean falseBranch =
+          acceptsValueOfLocal(
+              localType, new TreePath(path, conditional.getFalseExpression()), state);
+      if (Boolean.FALSE.equals(falseBranch)) {
+        return false;
+      }
+      return (trueBranch == null || falseBranch == null) ? null : true;
+    }
     if (expression instanceof LambdaExpressionTree
         || expression instanceof MemberReferenceTree
-        || expression instanceof ConditionalExpressionTree
         || (isCallNeedingInference(expression)
             && !inferredTypeVarNullabilityForGenericCalls.containsKey(expression))) {
       return null;
     }
-    Type valueType =
-        getTypeForRhsOfAssignment(
-            (ExpressionTree) value.getLeaf(), value, localType, true, state, false);
+    Type javacType = ASTHelpers.getType(expression);
+    if (javacType != null && typeOrNullIfRawNonArray(javacType) == null) {
+      return true;
+    }
+    Type valueType = getTypeForRhsOfAssignment(expression, path, localType, true, state, false);
     return valueType == null ? null : subtypeParameterNullability(localType, valueType, state);
   }
 
