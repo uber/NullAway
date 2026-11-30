@@ -10,9 +10,12 @@ import com.sun.tools.javac.code.Types;
 import com.sun.tools.javac.util.ListBuffer;
 import com.uber.nullaway.Config;
 import com.uber.nullaway.handlers.Handler;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
@@ -77,7 +80,10 @@ import org.jspecify.annotations.Nullable;
  * written type does not hold. Where the source is viewed as a supertype at the root and the node is
  * not in the written type, that view is printed as {@code source supertype} and carries the carets.
  * Below the root, as for an element of {@code List<Sub>}, no view is printed, and such a node gets
- * no source caret. Two differences below one printed node share its caret, numbered for each.
+ * no source caret. Two differences below one printed node share its caret, numbered for each. Where
+ * a marked node holds another marked node, as where a supertype view puts one type argument of the
+ * source at two positions, each node gets its own caret run, on one row per level of nesting with
+ * the outermost row first, and its number in a row below its run.
  *
  * <p>A note explains itself in the entities the message already shows. Where the source wildcard is
  * marked on a printed type, the type the reader wrote or the {@code source supertype} line, the
@@ -134,6 +140,12 @@ final class NullabilityMismatchMessage {
   private static final int TYPE_LABEL_WIDTH = SOURCE_LABEL.length();
 
   /**
+   * Called each time {@link #build} starts, or {@code null} where nobody listens. A test sets it to
+   * count the messages built, since building one reruns the nullability check over both types.
+   */
+  static @Nullable Runnable buildListener;
+
+  /**
    * Builds the diagnostic for an assignment, a return, or an argument the nullability check
    * rejected.
    *
@@ -141,6 +153,10 @@ final class NullabilityMismatchMessage {
    * @param sourceType the type of the value assigned
    */
   String build(Type targetType, Type sourceType) {
+    Runnable listener = buildListener;
+    if (listener != null) {
+      listener.run();
+    }
     NullabilityMismatches recorded =
         new NullabilityMismatches(targetType, sourceType, state.getTypes(), config);
     new CheckIdenticalNullabilityVisitor(state, checks, config, handler, recorded)
@@ -303,56 +319,70 @@ final class NullabilityMismatchMessage {
       String label, int labelWidth, Type type, List<@Nullable TypePath> paths, boolean numbered) {
     String printed = type.accept(new GenericTypePrettyPrintingVisitor(state, paths), null);
     StringBuilder stripped = new StringBuilder();
-    StringBuilder carets = new StringBuilder();
-    StringBuilder numbers = new StringBuilder();
+    // marks nest where a marked node holds another, so each open mark waits on a stack for its end
+    ArrayDeque<OpenMark> open = new ArrayDeque<>();
+    List<MarkSpan> spans = new ArrayList<>();
     int marks = 0;
     int i = 0;
     while (i < printed.length()) {
       char c = printed.charAt(i);
-      if (c != GenericTypePrettyPrintingVisitor.MARK_START || i + 1 >= printed.length()) {
+      if (c == GenericTypePrettyPrintingVisitor.MARK_START) {
+        // one node may carry several indices, where two mismatches share its caret
+        List<String> indices = new ArrayList<>();
+        i++;
+        while (i < printed.length()
+            && printed.charAt(i) != GenericTypePrettyPrintingVisitor.MARK_TEXT) {
+          indices.add(Integer.toString(printed.charAt(i) - '0' + 1));
+          i++;
+        }
+        // the loop's own i++ steps over MARK_TEXT
+        open.push(new OpenMark(stripped.length(), indices));
+        marks += indices.size();
+      } else if (c == GenericTypePrettyPrintingVisitor.MARK_END) {
+        // the printer closes every mark it opens, inside the mark around it
+        OpenMark mark = open.pop();
+        spans.add(new MarkSpan(mark.start(), stripped.length(), open.size(), mark.indices()));
+      } else {
         stripped.append(c);
-        i++;
-        continue;
-      }
-      // one node may carry several indices, where two mismatches share its caret
-      List<String> indices = new ArrayList<>();
-      i++;
-      while (i < printed.length()
-          && printed.charAt(i) != GenericTypePrettyPrintingVisitor.MARK_TEXT) {
-        indices.add(Integer.toString(printed.charAt(i) - '0' + 1));
-        i++;
       }
       i++;
-      int start = stripped.length();
-      while (i < printed.length()
-          && printed.charAt(i) != GenericTypePrettyPrintingVisitor.MARK_END) {
-        stripped.append(printed.charAt(i));
-        i++;
+    }
+    // one caret row, and one number row where numbered, for each depth of nesting, outermost
+    // first, so a node marked inside a marked node still gets a run of its own
+    spans.sort(Comparator.comparingInt(MarkSpan::depth).thenComparingInt(MarkSpan::start));
+    List<StringBuilder> rows = new ArrayList<>();
+    StringBuilder carets = new StringBuilder();
+    StringBuilder numbers = new StringBuilder();
+    int depth = -1;
+    for (MarkSpan span : spans) {
+      if (span.depth() != depth) {
+        depth = span.depth();
+        carets = new StringBuilder();
+        numbers = new StringBuilder();
+        rows.add(carets);
+        if (numbered) {
+          rows.add(numbers);
+        }
       }
-      i++;
-      padTo(carets, start).append("^".repeat(Math.max(stripped.length() - start, 1)));
-      padTo(numbers, start).append(String.join(",", indices));
-      marks += indices.size();
+      padTo(carets, span.start()).append("^".repeat(Math.max(span.end() - span.start(), 1)));
+      padTo(numbers, span.start()).append(String.join(",", span.indices()));
     }
     String prefix = "  " + padTo(new StringBuilder(label + ":"), labelWidth + 1) + " ";
-    // the printer brackets what it was asked to, and this removes any marker regardless: nothing a
-    // caller marks may put a control character in front of a reader
-    String line =
-        "\n"
-            + prefix
-            + stripped
-                .toString()
-                .replace(String.valueOf(GenericTypePrettyPrintingVisitor.MARK_START), "")
-                .replace(String.valueOf(GenericTypePrettyPrintingVisitor.MARK_TEXT), "")
-                .replace(String.valueOf(GenericTypePrettyPrintingVisitor.MARK_END), "");
-    if (carets.length() > 0) {
-      line += "\n" + " ".repeat(prefix.length()) + carets;
-      if (numbered) {
-        line += "\n" + " ".repeat(prefix.length()) + numbers;
-      }
+    String line = "\n" + prefix + stripped;
+    for (StringBuilder row : rows) {
+      line += "\n" + " ".repeat(prefix.length()) + row;
     }
     return new MarkedType(line, marks);
   }
+
+  /** A mark whose start the parse has passed and whose end it has not reached yet. */
+  private record OpenMark(int start, List<String> indices) {}
+
+  /**
+   * The columns of one marked node in the printed type, from {@code start} to {@code end}, the
+   * number of marked nodes around it, and the one-based numbers of the mismatches it marks.
+   */
+  private record MarkSpan(int start, int end, int depth, List<String> indices) {}
 
   /**
    * A printed type and the number of requested positions the printer marked in it, counting a node
@@ -448,15 +478,14 @@ final class NullabilityMismatchMessage {
       caret = printedViewCaret(mismatch, printedView);
       printed = printedView;
     }
-    TypePath.Step reachingStep =
-        caret == null || caret.isRoot() ? null : caret.steps().get(caret.steps().size() - 1);
+    TypePath.Step reachingStep = caret == null ? null : caret.lastStep();
     // the class the wildcard is a type argument of, printed so the reader can find that ?
     PrintedHolder holder = null;
     if (printed != null
         && caret != null
         && reachingStep != null
         && reachingStep.kind() == TypePath.Step.Kind.TYPE_ARGUMENT
-        && nodeAt(printed, caret.steps().subList(0, caret.steps().size() - 1))
+        && nodeAt(printed, Objects.requireNonNull(caret.parent()).steps())
             instanceof Type.ClassType holderClass) {
       holder =
           new PrintedHolder(

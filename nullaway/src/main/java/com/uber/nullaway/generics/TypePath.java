@@ -2,6 +2,8 @@ package com.uber.nullaway.generics;
 
 import com.google.common.collect.ImmutableList;
 import com.sun.tools.javac.code.Type;
+import java.util.Objects;
+import java.util.function.IntConsumer;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
@@ -86,12 +88,28 @@ final class TypePath {
     }
   }
 
-  private static final TypePath ROOT = new TypePath(ImmutableList.of());
+  private static final TypePath ROOT = new TypePath(null, null, 0);
 
-  private final ImmutableList<Step> steps;
+  /**
+   * Called with the number of {@link Step} references each {@link #then} stores in the path it
+   * returns, or {@code null} where nobody listens. A test sets it to show that descending one level
+   * stores one step, not a copy of every step above it.
+   */
+  static @Nullable IntConsumer stepsStoredListener;
 
-  private TypePath(ImmutableList<Step> steps) {
-    this.steps = steps;
+  /** The path this one extends by {@link #last}, or {@code null} for the root. */
+  private final @Nullable TypePath parent;
+
+  /** The last descent of this path, or {@code null} for the root. */
+  private final @Nullable Step last;
+
+  /** The number of steps from the root. */
+  private final int depth;
+
+  private TypePath(@Nullable TypePath parent, @Nullable Step last, int depth) {
+    this.parent = parent;
+    this.last = last;
+    this.depth = depth;
   }
 
   /** The path of the type itself, which no step has descended from. */
@@ -99,29 +117,56 @@ final class TypePath {
     return ROOT;
   }
 
-  /** Returns this path extended by {@code step}. */
+  /**
+   * Returns this path extended by {@code step}. The new path shares this one rather than copying
+   * it, so descending one level of a type costs the same at any depth.
+   */
   TypePath then(Step step) {
-    return new TypePath(ImmutableList.<Step>builder().addAll(steps).add(step).build());
+    IntConsumer listener = stepsStoredListener;
+    if (listener != null) {
+      listener.accept(1);
+    }
+    return new TypePath(this, step, depth + 1);
   }
 
   /** Returns the descents from the root, in order. */
   ImmutableList<Step> steps() {
-    return steps;
+    Step[] steps = new Step[depth];
+    TypePath path = this;
+    for (int i = depth - 1; i >= 0; i--) {
+      steps[i] = Objects.requireNonNull(path.last);
+      path = Objects.requireNonNull(path.parent);
+    }
+    return ImmutableList.copyOf(steps);
+  }
+
+  /** Returns the last descent of this path, or {@code null} for the root. */
+  @Nullable Step lastStep() {
+    return last;
+  }
+
+  /** Returns the path this one extends by its last step, or {@code null} for the root. */
+  @Nullable TypePath parent() {
+    return parent;
   }
 
   boolean isRoot() {
-    return steps.isEmpty();
+    return depth == 0;
   }
 
   /** Whether this path and {@code other} address the same node. */
   boolean reachesSameNodeAs(TypePath other) {
-    if (steps.size() != other.steps.size()) {
+    if (depth != other.depth) {
       return false;
     }
-    for (int i = 0; i < steps.size(); i++) {
-      if (!steps.get(i).reachesSameNodeAs(other.steps.get(i))) {
+    TypePath path = this;
+    TypePath otherPath = other;
+    while (path.last != null && otherPath.last != null) {
+      if (!path.last.reachesSameNodeAs(otherPath.last)) {
         return false;
       }
+      path = Objects.requireNonNull(path.parent);
+      otherPath = Objects.requireNonNull(otherPath.parent);
     }
     return true;
   }
@@ -132,6 +177,6 @@ final class TypePath {
    * encoding that has no arrow character.
    */
   String describe() {
-    return steps.stream().map(Step::describe).collect(Collectors.joining(" -> "));
+    return steps().stream().map(Step::describe).collect(Collectors.joining(" -> "));
   }
 }

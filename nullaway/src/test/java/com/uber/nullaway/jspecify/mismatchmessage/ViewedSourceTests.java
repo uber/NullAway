@@ -477,4 +477,102 @@ public class ViewedSourceTests extends MismatchMessageTestBase {
         }
         """);
   }
+
+  @Test
+  public void eachOfTwoNestedNodesTheViewMarksGetsItsOwnCaretRow() {
+    assertMessages(
+        Map.of(
+            "NESTED_PAIR",
+            """
+            incompatible nullability in type argument for A of Pair -> upper bound of wildcard and 1 other differing position: source has @Nullable List<@Nullable String> where target requires List<@Nullable String>
+                source: Same<@Nullable List<@Nullable String>>
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                             1
+                                            ^^^^^^^^^^^^^^^^
+                                            2
+                target: Pair<? extends List<@Nullable String>, ? extends @Nullable List<String>>
+                                       ^^^^^^^^^^^^^^^^^^^^^^                           ^^^^^^
+                                       1                                                2
+             \s
+                1. path: type argument for A of Pair -> upper bound of wildcard
+                   source: @Nullable List<@Nullable String>
+                   target: List<@Nullable String>
+             \s
+                2. path: type argument for B of Pair -> upper bound of wildcard -> type argument for E of List
+                   source: @Nullable String
+                   target: String
+            """,
+            "SIBLING_AFTER_A_NESTED_PAIR",
+            """
+            incompatible nullability in type argument for A of Triple -> upper bound of wildcard and 2 other differing positions: source has @Nullable List<@Nullable String> where target requires List<@Nullable String>
+                source: SameThenOther<@Nullable List<@Nullable String>, @Nullable String>
+                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^
+                                      1                                 3
+                                                     ^^^^^^^^^^^^^^^^
+                                                     2
+                target: Triple<? extends List<@Nullable String>, ? extends @Nullable List<String>, String>
+                                         ^^^^^^^^^^^^^^^^^^^^^^                           ^^^^^^   ^^^^^^
+                                         1                                                2        3
+             \s
+                1. path: type argument for A of Triple -> upper bound of wildcard
+                   source: @Nullable List<@Nullable String>
+                   target: List<@Nullable String>
+             \s
+                2. path: type argument for B of Triple -> upper bound of wildcard -> type argument for E of List
+                   source: @Nullable String
+                   target: String
+             \s
+                3. path: type argument for C of Triple
+                   source: @Nullable String
+                   target: String
+            """,
+            "THREE_DEEP",
+            """
+            incompatible nullability in type argument for A of Triple -> upper bound of wildcard and 2 other differing positions: source has @Nullable List<@Nullable List<@Nullable String>> where target requires List<@Nullable List<@Nullable String>>
+                source: Thrice<@Nullable List<@Nullable List<@Nullable String>>>
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                               1
+                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                              2
+                                                             ^^^^^^^^^^^^^^^^
+                                                             3
+                target: Triple<? extends List<@Nullable List<@Nullable String>>, ? extends @Nullable List<List<@Nullable String>>, ? extends @Nullable List<@Nullable List<String>>>
+                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^                           ^^^^^^^^^^^^^^^^^^^^^^                                           ^^^^^^
+                                         1                                                                2                                                                3
+             \s
+                1. path: type argument for A of Triple -> upper bound of wildcard
+                   source: @Nullable List<@Nullable List<@Nullable String>>
+                   target: List<@Nullable List<@Nullable String>>
+             \s
+                2. path: type argument for B of Triple -> upper bound of wildcard -> type argument for E of List
+                   source: @Nullable List<@Nullable String>
+                   target: List<@Nullable String>
+             \s
+                3. path: type argument for C of Triple -> upper bound of wildcard -> type argument for E of List -> type argument for E of List
+                   source: @Nullable String
+                   target: String
+            """),
+        """
+        interface Pair<A extends @Nullable Object, B extends @Nullable Object> {}
+        interface Triple<A extends @Nullable Object, B extends @Nullable Object, C extends @Nullable Object> {}
+        interface Same<T extends @Nullable Object> extends Pair<T, T> {}
+        interface SameThenOther<T extends @Nullable Object, U extends @Nullable Object> extends Triple<T, T, U> {}
+        interface Thrice<T extends @Nullable Object> extends Triple<T, T, T> {}
+        static void takePair(Pair<? extends List<@Nullable String>, ? extends @Nullable List<String>> p) {}
+        static void takeTriple(Triple<? extends List<@Nullable String>, ? extends @Nullable List<String>, String> t) {}
+        static void takeThrice(Triple<? extends List<@Nullable List<@Nullable String>>, ? extends @Nullable List<List<@Nullable String>>, ? extends @Nullable List<@Nullable List<String>>> t) {}
+        void nestedPair(Same<@Nullable List<@Nullable String>> s) {
+          // BUG: Diagnostic matches: NESTED_PAIR
+          takePair(s);
+        }
+        void siblingAfterANestedPair(SameThenOther<@Nullable List<@Nullable String>, @Nullable String> s) {
+          // BUG: Diagnostic matches: SIBLING_AFTER_A_NESTED_PAIR
+          takeTriple(s);
+        }
+        void threeDeep(Thrice<@Nullable List<@Nullable List<@Nullable String>>> s) {
+          // BUG: Diagnostic matches: THREE_DEEP
+          takeThrice(s);
+        }
+        """);
+  }
 }
