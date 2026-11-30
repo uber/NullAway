@@ -116,7 +116,7 @@ public class CaretTests extends MismatchMessageTestBase {
   public void bothPositionsAreMarkedWhereOneInstanceFillsTwoTypeArguments() {
     assertMessage(
         """
-        incompatible nullability in type argument for K of Map -> upper bound of wildcard and 1 other position: source has @Nullable Object where target requires Object
+        incompatible nullability in type argument for K of Map -> upper bound of wildcard and 1 other differing position: source has @Nullable Object where target requires Object
             source: Map<capture of ?, capture of ?>
                         ^^^^^^^^^^^^  ^^^^^^^^^^^^
                         1             2
@@ -207,7 +207,7 @@ public class CaretTests extends MismatchMessageTestBase {
   public void twoMismatchesUnderOneWildcardShareItsCaret() {
     assertMessage(
         """
-        incompatible nullability in type argument for T of Foo -> upper bound of wildcard -> type argument for K of Map and 1 other position: source has @Nullable String where target requires String
+        incompatible nullability in type argument for T of Foo -> upper bound of wildcard -> type argument for K of Map and 1 other differing position: source has @Nullable String where target requires String
             source: Foo<?>
                         ^
                         1,2
@@ -239,7 +239,7 @@ public class CaretTests extends MismatchMessageTestBase {
   public void twoMismatchesUnderOneNestedWildcardShareItsCaret() {
     assertMessage(
         """
-        incompatible nullability in type argument for E of List -> upper bound of wildcard -> type argument for T of Foo -> upper bound of wildcard -> type argument for K of Map and 1 other position: source has @Nullable String where target requires String
+        incompatible nullability in type argument for E of List -> upper bound of wildcard -> type argument for T of Foo -> upper bound of wildcard -> type argument for K of Map and 1 other differing position: source has @Nullable String where target requires String
             source: List<Foo<?>>
                              ^
                              1,2

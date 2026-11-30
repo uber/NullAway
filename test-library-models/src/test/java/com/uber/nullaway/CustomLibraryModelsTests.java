@@ -611,7 +611,7 @@ public class CustomLibraryModelsTests {
             @NullMarked
             public class Test {
               void testPositive(NestedAnnots<NestedAnnots<String>> p) {
-                // BUG: Diagnostic contains: incompatible nullability in type argument for T of NestedAnnots -> type argument for T of NestedAnnots: a non-wildcard type argument must be the same type; source has String where target requires @Nullable String
+                // BUG: Diagnostic contains: incompatible nullability in type argument for T of NestedAnnots -> type argument for T of NestedAnnots: a non-wildcard type argument must have the same nullness in source and target; source has String where target requires @Nullable String
                 NestedAnnots.deeplyNested(p);
               }
               void testNegative(NestedAnnots<NestedAnnots<@Nullable String>> p) {
@@ -813,7 +813,7 @@ public class CustomLibraryModelsTests {
                 NestedAnnots.multipleArgs(
                     // BUG: Diagnostic contains: incompatible nullability in type argument for T of NestedAnnots: source has @Nullable String where target requires String
                     new NestedAnnots<@Nullable String>(),
-                    // BUG: Diagnostic contains: incompatible nullability in type argument for T of NestedAnnots: a non-wildcard type argument must be the same type; source has Integer where target requires @Nullable Integer
+                    // BUG: Diagnostic contains: incompatible nullability in type argument for T of NestedAnnots: a non-wildcard type argument must have the same nullness in source and target; source has Integer where target requires @Nullable Integer
                     new NestedAnnots<Integer>());
               }
               void testNegative() {

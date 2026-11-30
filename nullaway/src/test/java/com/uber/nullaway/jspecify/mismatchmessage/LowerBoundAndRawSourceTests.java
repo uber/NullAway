@@ -1,5 +1,6 @@
 package com.uber.nullaway.jspecify.mismatchmessage;
 
+import java.util.Map;
 import org.junit.Test;
 
 /**
@@ -72,5 +73,44 @@ public class LowerBoundAndRawSourceTests extends MismatchMessageTestBase {
                 }
                 """))
         .doTest();
+  }
+
+  @Test
+  public void underALowerBoundTheTargetIsTheSubtypeSide() {
+    assertMessages(
+        Map.of(
+            "REORDERING_SUBCLASS",
+            """
+            incompatible nullability in type argument for E of List -> lower bound of wildcard -> type argument for B of Pair: a non-wildcard type argument must have the same nullness in source and target; source has String where target requires @Nullable String
+                source: List<capture of ? super Pair<Integer, String>>
+                                                              ^^^^^^
+                target: List<? super Rev<@Nullable String, Integer>>
+                                         ^^^^^^^^^^^^^^^^
+            """,
+            "WILDCARD_ONLY_IN_SOURCE",
+            """
+            incompatible nullability in type argument for E of List -> lower bound of wildcard -> type argument for T of Box: source has Object where target requires a supertype of @Nullable String
+                source: List<capture of ? super Box<? extends Object>>
+                                                              ^^^^^^
+                target: List<? super Box<@Nullable String>>
+                                         ^^^^^^^^^^^^^^^^
+            """),
+        """
+        static class Pair<A extends @Nullable Object, B extends @Nullable Object> {}
+        static class Rev<X extends @Nullable Object, Y extends @Nullable Object> extends Pair<Y, X> {}
+        static class Box<T extends @Nullable Object> {}
+        static List<? super Pair<Integer, String>> pairs() { throw new RuntimeException(); }
+        static List<? super Box<? extends Object>> boxes() { throw new RuntimeException(); }
+        void reorderingSubclass() {
+          // BUG: Diagnostic matches: REORDERING_SUBCLASS
+          List<? super Rev<@Nullable String, Integer>> l = pairs();
+          l.hashCode();
+        }
+        void wildcardOnlyInSource() {
+          // BUG: Diagnostic matches: WILDCARD_ONLY_IN_SOURCE
+          List<? super Box<@Nullable String>> l = boxes();
+          l.hashCode();
+        }
+        """);
   }
 }

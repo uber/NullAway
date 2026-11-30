@@ -230,7 +230,7 @@ final class GenericTypePrettyPrintingVisitor
       sb.append(
           descend(
               t.kind == BoundKind.EXTENDS
-                  ? TypePath.Step.wildcardBound()
+                  ? TypePath.Step.wildcardUpperBound()
                   : TypePath.Step.wildcardLowerBound(),
               t.type));
     }
@@ -265,8 +265,7 @@ final class GenericTypePrettyPrintingVisitor
         if (i > 0) {
           arguments.append(", ");
         }
-        arguments.append(
-            descend(TypePath.Step.typeArgument(i, null, null), t.getTypeArguments().get(i)));
+        arguments.append(descend(TypePath.Step.typeArgument(i, null), t.getTypeArguments().get(i)));
       }
       sb.append(arguments);
       sb.append(">");

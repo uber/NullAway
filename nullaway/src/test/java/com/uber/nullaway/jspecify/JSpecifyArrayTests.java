@@ -673,7 +673,7 @@ public class JSpecifyArrayTests extends NullAwayTestsBase {
             class Test {
               void foo(List<@Nullable Integer[]> l) {}
               void testPositive(List<Integer[]> p) {
-                // BUG: Diagnostic contains: incompatible nullability in type argument for E of List -> component type: a non-wildcard type argument must be the same type; source has Integer where target requires @Nullable Integer
+                // BUG: Diagnostic contains: incompatible nullability in type argument for E of List -> component type: a non-wildcard type argument must have the same nullness in source and target; source has Integer where target requires @Nullable Integer
                 foo(p);
               }
               void testNegative(List<@Nullable Integer[]> p) {

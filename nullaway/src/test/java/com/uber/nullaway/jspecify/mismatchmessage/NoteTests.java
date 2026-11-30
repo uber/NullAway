@@ -268,7 +268,7 @@ public class NoteTests extends MismatchMessageTestBase {
             """,
             "SUBSTITUTED_INTO_ANOTHER_CLASS",
             """
-            incompatible nullability in type argument for K of Map -> upper bound of wildcard and 1 other position: source has @Nullable Object where target requires Object
+            incompatible nullability in type argument for K of Map -> upper bound of wildcard and 1 other differing position: source has @Nullable Object where target requires Object
                 source: Map<capture of ?, capture of ?>
                             ^^^^^^^^^^^^  ^^^^^^^^^^^^
                             1             2
@@ -298,7 +298,7 @@ public class NoteTests extends MismatchMessageTestBase {
             """,
             "SUBSTITUTED_AFTER_AN_EARLIER_VIEW",
             """
-            incompatible nullability in type argument for K of Map -> upper bound of wildcard and 1 other position: source has @Nullable Object where target requires Object
+            incompatible nullability in type argument for K of Map -> upper bound of wildcard and 1 other differing position: source has @Nullable Object where target requires Object
                 source: Map<capture of ?, capture of ?>
                             ^^^^^^^^^^^^  ^^^^^^^^^^^^
                             1             2

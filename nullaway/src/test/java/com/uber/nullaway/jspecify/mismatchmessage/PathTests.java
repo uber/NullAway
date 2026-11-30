@@ -76,7 +76,7 @@ public class PathTests extends MismatchMessageTestBase {
   public void twoMismatchesInsideOneTypeArgumentSharePathPrefix() {
     assertMessage(
         """
-        incompatible nullability in type argument for V of Map -> type argument for K of Map and 1 other position: source has @Nullable String where target requires String
+        incompatible nullability in type argument for V of Map -> type argument for K of Map and 1 other differing position: source has @Nullable String where target requires String
             source: Map<String, Map<@Nullable String, @Nullable Integer>>
                                     ^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^
                                     1                 2
@@ -105,7 +105,7 @@ public class PathTests extends MismatchMessageTestBase {
   public void mismatchesAtDifferentDepthsEachGetTheirOwnPath() {
     assertMessage(
         """
-        incompatible nullability in type argument for K of Map and 1 other position: source has @Nullable String where target requires String
+        incompatible nullability in type argument for K of Map and 1 other differing position: source has @Nullable String where target requires String
             source: Map<@Nullable String, List<? extends Collection<@Nullable Integer>>>
                         ^^^^^^^^^^^^^^^^                            ^^^^^^^^^^^^^^^^^
                         1                                           2
@@ -135,7 +135,7 @@ public class PathTests extends MismatchMessageTestBase {
   public void pathReachesATypeArgumentOfAnArrayElement() {
     assertMessage(
         """
-        incompatible nullability in component type -> type argument for E of List: a non-wildcard type argument must be the same type; source has String where target requires @Nullable String
+        incompatible nullability in component type -> type argument for E of List: a non-wildcard type argument must have the same nullness in source and target; source has String where target requires @Nullable String
             source: List<String> []
                          ^^^^^^
             target: @Nullable List<@Nullable String> []

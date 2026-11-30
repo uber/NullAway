@@ -108,7 +108,7 @@ public class ViewedSourceTests extends MismatchMessageTestBase {
         Map.of(
             "SELF",
             """
-            incompatible nullability in type argument for T of Base: a non-wildcard type argument must be the same type; source has Sub where target requires @Nullable Sub
+            incompatible nullability in type argument for T of Base: a non-wildcard type argument must have the same nullness in source and target; source has Sub where target requires @Nullable Sub
                 source:           Sub
                 source supertype: Base<Sub>
                                        ^^^
@@ -117,7 +117,7 @@ public class ViewedSourceTests extends MismatchMessageTestBase {
             """,
             "ARGUMENT",
             """
-            incompatible nullability in type argument for T of Base: a non-wildcard type argument must be the same type; source has Sub where target requires @Nullable Sub
+            incompatible nullability in type argument for T of Base: a non-wildcard type argument must have the same nullness in source and target; source has Sub where target requires @Nullable Sub
                 source:           Holder<Sub>
                 source supertype: Base<Sub>
                                        ^^^
@@ -246,7 +246,7 @@ public class ViewedSourceTests extends MismatchMessageTestBase {
   public void eachComponentOfAnIntersectionTargetIsComparedUnderItsOwnView() {
     assertMessage(
         """
-        incompatible nullability in type argument for T of A and 1 other position: source has @Nullable String where target requires String
+        incompatible nullability in type argument for T of A and 1 other differing position: source has @Nullable String where target requires String
             source: B
             target: A<String> & D<String>
          \s

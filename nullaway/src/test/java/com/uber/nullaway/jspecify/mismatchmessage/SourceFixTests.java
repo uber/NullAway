@@ -8,9 +8,9 @@ import org.junit.Test;
 
 /**
  * A {@code possible fix:} line that names the variable the source reads offers the source type
- * rewritten with explicit wildcard upper bounds. It appears only where the rewritten type removes
- * every difference and prints without losing a type-use annotation. {@link FixTests} checks the
- * edit the fix makes.
+ * rewritten with an explicit upper bound on each wildcard whose implicit bound the target rejects.
+ * It appears only where the rewritten type removes every difference and prints without losing a
+ * type-use annotation. {@link FixTests} checks the edit the fix makes.
  */
 public class SourceFixTests extends MismatchMessageTestBase {
 
@@ -18,7 +18,7 @@ public class SourceFixTests extends MismatchMessageTestBase {
   public void theFixRewritesEveryMismatchingWildcard() {
     assertMessage(
         """
-        incompatible nullability in type argument for K of Map -> upper bound of wildcard and 1 other position: source has @Nullable Object where target requires Object
+        incompatible nullability in type argument for K of Map -> upper bound of wildcard and 1 other differing position: source has @Nullable Object where target requires Object
             source: Map<?, ?>
                         ^  ^
                         1  2
@@ -223,7 +223,7 @@ public class SourceFixTests extends MismatchMessageTestBase {
   public void noFixWhenAnExplicitBoundMismatchRemains() {
     assertMessage(
         """
-        incompatible nullability in type argument for K of Map -> upper bound of wildcard and 1 other position: source has @Nullable Object where target requires Object
+        incompatible nullability in type argument for K of Map -> upper bound of wildcard and 1 other differing position: source has @Nullable Object where target requires Object
             source: Map<?, ? extends @Nullable Object>
                         ^            ^^^^^^^^^^^^^^^^
                         1            2
@@ -253,7 +253,7 @@ public class SourceFixTests extends MismatchMessageTestBase {
   public void noFixWhenAConcreteTypeArgumentAlsoMismatches() {
     assertMessage(
         """
-        incompatible nullability in type argument for K of Map -> upper bound of wildcard and 1 other position: source has @Nullable Object where target requires Object
+        incompatible nullability in type argument for K of Map -> upper bound of wildcard and 1 other differing position: source has @Nullable Object where target requires Object
             source: Map<?, @Nullable String>
                         ^  ^^^^^^^^^^^^^^^^
                         1  2
@@ -283,7 +283,7 @@ public class SourceFixTests extends MismatchMessageTestBase {
   public void noFixWhenOneMismatchCannotBeRewritten() {
     assertMessage(
         """
-        incompatible nullability in type argument for K of Map -> upper bound of wildcard and 1 other position: source has @Nullable Object where target requires Object
+        incompatible nullability in type argument for K of Map -> upper bound of wildcard and 1 other differing position: source has @Nullable Object where target requires Object
             source: Map<?, ? super String>
                         ^  ^^^^^^^^^^^^^^
                         1  2
@@ -485,6 +485,29 @@ public class SourceFixTests extends MismatchMessageTestBase {
         void test(List<Object> result) {
           // BUG: Diagnostic matches: MESSAGE
           result.addAll(field);
+        }
+        """);
+  }
+
+  @Test
+  public void noFixForAMemberReadThroughAParameterizedReceiver() {
+    assertMessage(
+        """
+        incompatible nullability in type argument for V of Map -> upper bound of wildcard -> type argument for E of List -> upper bound of wildcard: source has @Nullable Object where target requires Object
+            source: Map<String, List<?>>
+                                     ^
+            target: Map<String, ? extends List<? extends Object>>
+                                                         ^^^^^^
+            note: the unbounded wildcard ? in List<?> has the upper bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
+        """,
+        """
+        static class Box<T extends @Nullable Object> {
+          Map<T, List<?>> field = new HashMap<>();
+        }
+        static void takeMap(Map<String, ? extends List<? extends Object>> m) {}
+        void test(Box<String> b) {
+          // BUG: Diagnostic matches: MESSAGE
+          takeMap(b.field);
         }
         """);
   }

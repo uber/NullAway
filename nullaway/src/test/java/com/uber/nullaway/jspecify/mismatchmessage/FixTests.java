@@ -784,6 +784,12 @@ public class FixTests {
                 List<?> a[] = many(), b = one();
                 takeOne(b);
               }
+              @java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE_USE)
+              @interface Tainted {}
+              void beforeADeclaratorWithAnnotatedBrackets() {
+                List<?> a = one(), b @Tainted [] = many();
+                takeOne(a);
+              }
             }
             """)
         .expectUnchanged()

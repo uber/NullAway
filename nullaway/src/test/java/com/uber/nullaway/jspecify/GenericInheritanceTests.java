@@ -396,7 +396,7 @@ public class GenericInheritanceTests extends NullAwayTestsBase {
                 // BUG: Diagnostic contains: incompatible nullability in type argument for E of List: source has @Nullable String where target requires String
                 List<String> invalid = box.get();
                 box.set(nullableList);
-                // BUG: Diagnostic contains: incompatible nullability in type argument for E of List: a non-wildcard type argument must be the same type; source has String where target requires @Nullable String
+                // BUG: Diagnostic contains: incompatible nullability in type argument for E of List: a non-wildcard type argument must have the same nullness in source and target; source has String where target requires @Nullable String
                 box.set(nonNullList);
               }
             }

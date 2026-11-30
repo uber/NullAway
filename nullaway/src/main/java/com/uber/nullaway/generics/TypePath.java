@@ -1,7 +1,6 @@
 package com.uber.nullaway.generics;
 
 import com.google.common.collect.ImmutableList;
-import com.sun.tools.javac.code.Symbol;
 import com.sun.tools.javac.code.Type;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
@@ -18,8 +17,7 @@ import org.jspecify.annotations.Nullable;
 final class TypePath {
 
   /** One descent into a type. */
-  record Step(
-      Kind kind, int index, Type.@Nullable TypeVar formal, Symbol.@Nullable ClassSymbol owner) {
+  record Step(Kind kind, int index, Type.@Nullable TypeVar formal) {
 
     enum Kind {
       /** Into the type argument at {@link Step#index}. */
@@ -28,34 +26,33 @@ final class TypePath {
        * Into the upper bound of a wildcard: the bound {@code ? extends X} states, and the one
        * {@code ?} and {@code ? super X} take from their type parameter, which is not printed.
        */
-      WILDCARD_BOUND,
+      WILDCARD_UPPER_BOUND,
       /** Into the bound {@code ? super X} states. */
       WILDCARD_LOWER_BOUND,
-      /** Into the element type of an array. */
+      /** Into the component type of an array, one dimension down (JLS 10.1). */
       ARRAY_ELEMENT,
       /** Into the enclosing instance type of an inner class. */
       ENCLOSING_TYPE
     }
 
-    static Step typeArgument(
-        int index, Type.@Nullable TypeVar formal, Symbol.@Nullable ClassSymbol owner) {
-      return new Step(Kind.TYPE_ARGUMENT, index, formal, owner);
+    static Step typeArgument(int index, Type.@Nullable TypeVar formal) {
+      return new Step(Kind.TYPE_ARGUMENT, index, formal);
     }
 
-    static Step wildcardBound() {
-      return new Step(Kind.WILDCARD_BOUND, -1, null, null);
+    static Step wildcardUpperBound() {
+      return new Step(Kind.WILDCARD_UPPER_BOUND, -1, null);
     }
 
     static Step wildcardLowerBound() {
-      return new Step(Kind.WILDCARD_LOWER_BOUND, -1, null, null);
+      return new Step(Kind.WILDCARD_LOWER_BOUND, -1, null);
     }
 
     static Step arrayElement() {
-      return new Step(Kind.ARRAY_ELEMENT, -1, null, null);
+      return new Step(Kind.ARRAY_ELEMENT, -1, null);
     }
 
     static Step enclosingType() {
-      return new Step(Kind.ENCLOSING_TYPE, -1, null, null);
+      return new Step(Kind.ENCLOSING_TYPE, -1, null);
     }
 
     /**
@@ -73,12 +70,15 @@ final class TypePath {
     String describe() {
       return switch (kind) {
         case TYPE_ARGUMENT -> {
-          if (formal == null || owner == null) {
-            yield "type argument " + (index + 1); // diff-coverage: ignore -- the recorder sets both
+          if (formal == null) {
+            yield "type argument " + (index + 1); // diff-coverage: ignore -- the recorder sets it
           }
-          yield "type argument for " + formal.tsym.getSimpleName() + " of " + owner.getSimpleName();
+          yield "type argument for "
+              + formal.tsym.getSimpleName()
+              + " of "
+              + formal.tsym.owner.getSimpleName();
         }
-        case WILDCARD_BOUND -> "upper bound of wildcard";
+        case WILDCARD_UPPER_BOUND -> "upper bound of wildcard";
         case WILDCARD_LOWER_BOUND -> "lower bound of wildcard";
         case ARRAY_ELEMENT -> "component type";
         case ENCLOSING_TYPE -> "enclosing type";

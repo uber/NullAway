@@ -62,20 +62,21 @@ import org.jspecify.annotations.Nullable;
  * constructs are named in the terms of the JLS, as {@code type argument for K of Map}, {@code upper
  * bound of wildcard}, and {@code component type}, and nullness in those of JSpecify. Where there
  * are several differences, each gets a numbered entry with its own {@code path}, {@code source},
- * and {@code target}, five at most, and {@code and N more, not listed} counts the rest. The keys of
- * the type lines are padded to one width, so the types of one message start in the same column.
+ * and {@code target}, five at most, and {@code and N more differing positions, not listed} counts
+ * the rest. The keys of the type lines are padded to one width, so the types of one message start
+ * in the same column.
  *
  * <h2>The first line</h2>
  *
  * <p>It stands alone, since a tool may show only that line: {@code incompatible nullability in},
- * the path of the first difference, how many other positions differ, and then the two nodes there.
- * It states the two nodes rather than calling the source unassignable to the target, because the
- * difference runs both ways: a type argument the source states outright has to match, so {@code
- * String} fails against {@code @Nullable String} as surely as the reverse. That direction is the
- * one a reader can misread as a false subtype claim, since every {@code String} is a
- * {@code @Nullable String}, so there the line says first that a non-wildcard type argument must be
- * the same type. Where the target bounds a {@code ? super} wildcard, the target side reads {@code a
- * supertype of} that bound.
+ * the path of the first difference, {@code and N other differing positions} where there are more,
+ * and then the two nodes there. It states the two nodes rather than calling the source unassignable
+ * to the target, because the difference runs both ways: a type argument the source states outright
+ * has to match, so {@code String} fails against {@code @Nullable String} as surely as the reverse.
+ * That direction is the one a reader can misread as a false subtype claim, since every {@code
+ * String} is a {@code @Nullable String}, so there the line says first that a non-wildcard type
+ * argument must have the same nullness in source and target. Where the target bounds a {@code ?
+ * super} wildcard, the target side reads {@code a supertype of} that bound.
  *
  * <h2>The caret</h2>
  *
@@ -273,7 +274,10 @@ final class NullabilityMismatchMessage {
     if (mismatches.size() > listed.size()) {
       message.append(
           String.format(
-              "%s\n  and %d more, not listed", separator, mismatches.size() - listed.size()));
+              "%s\n  and %d more differing position%s, not listed",
+              separator,
+              mismatches.size() - listed.size(),
+              mismatches.size() - listed.size() == 1 ? "" : "s"));
     }
     Symbol.VarSymbol sourceVariable = sourceVariable(sourceExpression, sourceType);
     Type rewrittenSourceType =
@@ -444,10 +448,12 @@ final class NullabilityMismatchMessage {
         others == 0
             ? first.path().describe()
             : String.format(
-                "%s and %d other position%s",
+                "%s and %d other differing position%s",
                 first.path().describe(), others, others == 1 ? "" : "s");
     String exactly =
-        mustMatchExactly(first) ? "a non-wildcard type argument must be the same type; " : "";
+        mustMatchExactly(first)
+            ? "a non-wildcard type argument must have the same nullness in source and target; "
+            : "";
     return String.format(
         "incompatible nullability in %s: %ssource has %s where target requires %s",
         where,
@@ -459,7 +465,8 @@ final class NullabilityMismatchMessage {
   /**
    * Whether {@code mismatch} is a non-null type argument where the target has a {@code @Nullable}
    * one, which reads as a false subtype claim, since every {@code String} is a {@code @Nullable
-   * String}; what fails there is that a non-wildcard type argument must be the same type.
+   * String}; what fails there is that a non-wildcard type argument must have the same nullness in
+   * source and target.
    */
   private boolean mustMatchExactly(NullabilityMismatches.Mismatch mismatch) {
     return mismatch.relation() == NullabilityMismatches.Relation.SAME
@@ -624,7 +631,8 @@ final class NullabilityMismatchMessage {
       detail.append("\n").append(body).append(TARGET_LABEL).append(": ");
       detail.append(targetRequirement(mismatch));
       if (mustMatchExactly(mismatch)) {
-        detail.append(" (a non-wildcard type argument must be the same type)");
+        detail.append(
+            " (a non-wildcard type argument must have the same nullness in source and target)");
       }
     }
     String note = boundOriginNote(mismatch, sourceType, printedView);
@@ -832,7 +840,7 @@ final class NullabilityMismatchMessage {
       node =
           switch (step.kind()) {
             case TYPE_ARGUMENT -> typeArgumentAt(node, step);
-            case WILDCARD_BOUND ->
+            case WILDCARD_UPPER_BOUND ->
                 node instanceof Type.TypeVar typeVariable && !(node instanceof Type.CapturedType)
                     ? GenericsUtils.declaredUpperBound(typeVariable, state, config, handler)
                     : GenericsUtils.asWildcard(node) != null
@@ -885,7 +893,7 @@ final class NullabilityMismatchMessage {
                         && step.index() < classType.getTypeArguments().size()
                     ? classType.getTypeArguments().get(step.index())
                     : null; // diff-coverage: ignore -- the path was recorded on this type
-            case WILDCARD_BOUND, WILDCARD_LOWER_BOUND ->
+            case WILDCARD_UPPER_BOUND, WILDCARD_LOWER_BOUND ->
                 node instanceof Type.WildcardType wildcard ? wildcard.type : null;
             case ARRAY_ELEMENT -> node instanceof Type.ArrayType array ? array.elemtype : null;
             case ENCLOSING_TYPE ->
@@ -1007,10 +1015,10 @@ final class NullabilityMismatchMessage {
                   : null; // diff-coverage: ignore -- see the method comment
           case ENCLOSING_TYPE ->
               type instanceof Type.ClassType classType ? classType.getEnclosingType() : null;
-          case WILDCARD_BOUND, WILDCARD_LOWER_BOUND ->
+          case WILDCARD_UPPER_BOUND, WILDCARD_LOWER_BOUND ->
               type instanceof Type.WildcardType wildcard
                       && wildcard.kind
-                          == (step.kind() == TypePath.Step.Kind.WILDCARD_BOUND
+                          == (step.kind() == TypePath.Step.Kind.WILDCARD_UPPER_BOUND
                               ? BoundKind.EXTENDS
                               : BoundKind.SUPER)
                   ? wildcard.type
@@ -1038,7 +1046,7 @@ final class NullabilityMismatchMessage {
         yield TYPE_METADATA_BUILDER.createClassType(
             classType, replaced, classType.getTypeArguments());
       }
-      case WILDCARD_BOUND, WILDCARD_LOWER_BOUND ->
+      case WILDCARD_UPPER_BOUND, WILDCARD_LOWER_BOUND ->
           TYPE_METADATA_BUILDER.createWildcardType((Type.WildcardType) type, replaced);
       case ARRAY_ELEMENT -> TYPE_METADATA_BUILDER.createArrayType((Type.ArrayType) type, replaced);
     };

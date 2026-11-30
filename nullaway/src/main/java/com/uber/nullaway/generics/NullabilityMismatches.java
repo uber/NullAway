@@ -311,7 +311,7 @@ final class NullabilityMismatches {
         null);
   }
 
-  /** Steps into the element type of two arrays. */
+  /** Steps into the component types of two arrays. */
   Frame enterArrayElement(Type.ArrayType lhs, Type.ArrayType rhs) {
     return enter(
         new Step(TypePath.Step.Kind.ARRAY_ELEMENT, -1, lhs, lhs.elemtype),
@@ -333,10 +333,10 @@ final class NullabilityMismatches {
     return enter(
         lhsWildcard == null
             ? null
-            : new Step(TypePath.Step.Kind.WILDCARD_BOUND, -1, lhsWildcard, lhsBound),
+            : new Step(TypePath.Step.Kind.WILDCARD_UPPER_BOUND, -1, lhsWildcard, lhsBound),
         rhsWildcard == null
             ? null
-            : new Step(TypePath.Step.Kind.WILDCARD_BOUND, -1, rhsWildcard, rhsBound),
+            : new Step(TypePath.Step.Kind.WILDCARD_UPPER_BOUND, -1, rhsWildcard, rhsBound),
         bound);
   }
 
@@ -447,7 +447,7 @@ final class NullabilityMismatches {
   private static TypePath.Step comparedStep(Step step) {
     return switch (step.kind()) {
       case TYPE_ARGUMENT -> typeArgumentStep(step.parent(), step.index());
-      case WILDCARD_BOUND -> TypePath.Step.wildcardBound();
+      case WILDCARD_UPPER_BOUND -> TypePath.Step.wildcardUpperBound();
       case WILDCARD_LOWER_BOUND -> TypePath.Step.wildcardLowerBound();
       case ARRAY_ELEMENT -> TypePath.Step.arrayElement();
       case ENCLOSING_TYPE -> TypePath.Step.enclosingType();
@@ -459,7 +459,7 @@ final class NullabilityMismatches {
    * wildcard states is printed, and the upper bound of {@code ?} and of {@code ? super X} is not.
    */
   private static boolean isShown(TypePath.Step.Kind kind, Type parent) {
-    if (kind != TypePath.Step.Kind.WILDCARD_BOUND) {
+    if (kind != TypePath.Step.Kind.WILDCARD_UPPER_BOUND) {
       return true;
     }
     Type.WildcardType wildcard = GenericsUtils.asWildcard(parent);
@@ -516,14 +516,14 @@ final class NullabilityMismatches {
           node instanceof Type.ArrayType arrayType
               ? Track.located(arrayType.elemtype, track.path().then(TypePath.Step.arrayElement()))
               : null; // diff-coverage: ignore -- the track stands at the node the check steps from
-      case WILDCARD_BOUND -> {
+      case WILDCARD_UPPER_BOUND -> {
         Type.WildcardType wildcard = GenericsUtils.asWildcard(node);
         if (wildcard == null) {
           yield null; // diff-coverage: ignore -- the track stands at the node the check steps from
         }
         // the upper bound of `?` and `? super X` is not printed, so the caret stays on the wildcard
         yield wildcard.kind == BoundKind.EXTENDS
-            ? Track.located(wildcard.type, track.path().then(TypePath.Step.wildcardBound()))
+            ? Track.located(wildcard.type, track.path().then(TypePath.Step.wildcardUpperBound()))
             : new Track(
                 Track.State.HIDDEN,
                 node,
@@ -569,10 +569,10 @@ final class NullabilityMismatches {
                   : null; // diff-coverage: ignore -- the view has this shape
           case ARRAY_ELEMENT ->
               declared instanceof Type.ArrayType arrayType ? arrayType.elemtype : null;
-          case WILDCARD_BOUND, WILDCARD_LOWER_BOUND -> {
+          case WILDCARD_UPPER_BOUND, WILDCARD_LOWER_BOUND -> {
             Type.WildcardType wildcard = GenericsUtils.asWildcard(declared);
             BoundKind kind =
-                step.kind() == TypePath.Step.Kind.WILDCARD_BOUND
+                step.kind() == TypePath.Step.Kind.WILDCARD_UPPER_BOUND
                     ? BoundKind.EXTENDS
                     : BoundKind.SUPER;
             yield wildcard != null && wildcard.kind == kind ? wildcard.type : null;
@@ -642,7 +642,6 @@ final class NullabilityMismatches {
         index < formals.size() && formals.get(index) instanceof Type.TypeVar typeVar
             ? typeVar
             : null;
-    return TypePath.Step.typeArgument(
-        index, formal, type.tsym instanceof Symbol.ClassSymbol owner ? owner : null);
+    return TypePath.Step.typeArgument(index, formal);
   }
 }

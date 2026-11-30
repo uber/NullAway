@@ -9,9 +9,10 @@ import org.junit.Test;
 /**
  * A {@code possible fix:} line that names the variable a declaration declares offers the target
  * type with the nullness of the source. It appears where the diagnostic points at the declaration
- * that writes the target type, a local variable declaration, and not at a call, an assignment, or a
- * return, whose target type is written somewhere else. It is also withheld where printing it would
- * drop a type-use annotation. The fix carries no Error Prone edit, which {@link FixTests} checks.
+ * that writes the target type, a variable declaration with an initializer, and not at a call, an
+ * assignment, or a return, whose target type is written somewhere else. It is also withheld where
+ * printing it would drop a type-use annotation. The fix carries no Error Prone edit, which {@link
+ * FixTests} checks.
  */
 public class TargetTypeFixTests extends MismatchMessageTestBase {
 
@@ -163,7 +164,7 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
   public void theFixReplacesTheNodeAtEveryKindOfStep() {
     assertMessages(
         Map.of(
-            "WILDCARD_BOUND",
+            "WILDCARD_UPPER_BOUND",
             """
             incompatible nullability in type argument for E of Collection -> upper bound of wildcard: source has @Nullable Object where target requires Object
                 source: List<?>
@@ -214,8 +215,8 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
           List<? super List<String>> l = lower();
           l.hashCode();
         }
-        void wildcardBound(List<?> list) {
-          // BUG: Diagnostic matches: WILDCARD_BOUND
+        void wildcardUpperBound(List<?> list) {
+          // BUG: Diagnostic matches: WILDCARD_UPPER_BOUND
           Collection<? extends Object> c = list;
           c.hashCode();
         }
