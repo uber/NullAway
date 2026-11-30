@@ -559,7 +559,7 @@ public class NoteTests extends MismatchMessageTestBase {
   // note giving the bound T of SubL declares would contradict the first line.
   // NO_NOTE_BELOW_AN_ENCLOSING_TYPE_OF_A_SUBCLASS_BOUND pins a known gap: the bound TopNested,
   // viewed as Nested, does hold @Nullable String at X, but the walk to the note takes the enclosing
-  // type of TopNested itself, which has none, so no note is printed.
+  // type of TopNested itself, which has none, so no note is printed (#2224).
   @Test
   public void aHolderNoteIsPrintedOnlyWhereItsBoundHasTheNullnessTheCheckCompared() {
     assertMessages(
