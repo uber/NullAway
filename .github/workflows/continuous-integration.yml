@@ -226,6 +226,27 @@ jobs:
           export NULLAWAY_VERSION
           cd "/tmp/$PROJECT"
           eval "$BUILD"
+  # The master-pr-rules ruleset can require this one check instead of each job and matrix entry, so a
+  # project added to the compile-other-projects matrix gates merges without a ruleset change.
+  # always() runs the gate when a needed job fails or is cancelled; a skipped gate would pass.
+  # test-with-error-prone-snapshot is left out: a break in the Error Prone snapshot would block every PR.
+  ci-gate:
+    name: CI gate
+    needs:
+      - build
+      - suppression-remover-regression-tests
+      - compile-other-projects
+    if: always()
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every needed job succeeded
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$RESULTS" | jq -e 'all(.[]; .result == "success")' > /dev/null
   publish-snapshot:
     name: Publish snapshot to Maven Central
     needs:
