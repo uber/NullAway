@@ -50,8 +50,6 @@ public class SummaryAndNumberingTests extends MismatchMessageTestBase {
                note: the unbounded wildcard ? in Args<..., ..., ..., ..., ?, ...> has the upper bound of type parameter E of Args, which is @Nullable Object (JLS 5.1.10)
          \s
             and 1 more differing position, not listed
-         \s
-            possible fix: declare args as Args<? extends Object, ? extends Object, ? extends Object, ? extends Object, ? extends Object, ? extends Object>
         """,
         """
         static class Args<A extends @Nullable Object, B extends @Nullable Object, C extends @Nullable Object, D extends @Nullable Object, E extends @Nullable Object, F extends @Nullable Object> {}
@@ -99,8 +97,6 @@ public class SummaryAndNumberingTests extends MismatchMessageTestBase {
                source: @Nullable Object
                target: Object
                note: the unbounded wildcard ? in Args<..., ..., ..., ..., ?> has the upper bound of type parameter E of Args, which is @Nullable Object (JLS 5.1.10)
-         \s
-            possible fix: declare args as Args<? extends Object, ? extends Object, ? extends Object, ? extends Object, ? extends Object>
         """,
         """
         static class Args<A extends @Nullable Object, B extends @Nullable Object, C extends @Nullable Object, D extends @Nullable Object, E extends @Nullable Object> {}
@@ -224,8 +220,6 @@ public class SummaryAndNumberingTests extends MismatchMessageTestBase {
                note: the unbounded wildcard ? in Args<..., ..., ..., ..., ?, ..., ...> has the upper bound of type parameter E of Args, which is @Nullable Object (JLS 5.1.10)
          \s
             and 2 more differing positions, not listed
-         \s
-            possible fix: declare args as Args<? extends Object, ? extends Object, ? extends Object, ? extends Object, ? extends Object, ? extends Object, ? extends Object>
         """,
         """
         static class Args<A extends @Nullable Object, B extends @Nullable Object, C extends @Nullable Object, D extends @Nullable Object, E extends @Nullable Object, F extends @Nullable Object, G extends @Nullable Object> {}

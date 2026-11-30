@@ -3,14 +3,10 @@ package com.uber.nullaway.generics;
 import static java.util.stream.Collectors.joining;
 
 import com.google.errorprone.VisitorState;
-import com.google.errorprone.fixes.SuggestedFix;
-import com.google.errorprone.fixes.SuggestedFixes;
+import com.google.errorprone.util.ASTHelpers;
 import com.sun.tools.javac.code.Attribute;
 import com.sun.tools.javac.code.BoundKind;
-import com.sun.tools.javac.code.Kinds;
-import com.sun.tools.javac.code.Symbol;
 import com.sun.tools.javac.code.Type;
-import com.sun.tools.javac.code.TypeTag;
 import com.sun.tools.javac.code.Types;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -59,154 +55,13 @@ final class GenericTypePrettyPrintingVisitor
   /** The position of the node being printed, maintained as the visitor descends. */
   private TypePath currentPath = TypePath.root();
 
-  /**
-   * Where the names of classes and annotations are imported for a fix that pastes the printed type,
-   * or {@code null} where the type is only shown, under simple names.
-   */
-  private final SuggestedFix.@Nullable Builder fix;
-
-  /**
-   * Whether the {@code @Nullable} on the base type is left out because the declaration the fix
-   * rewrites states it among its modifiers, outside the type tree the fix replaces. The base type
-   * is the leftmost type the type tree names, where javac attaches such a modifier: the type itself
-   * or, for an array, its innermost element type, and for an inner class the outermost enclosing
-   * type printed before it.
-   */
-  private final boolean omitBaseAnnotation;
-
-  /**
-   * Whether an array prints as a declaration spells it, {@code String[]}, rather than with the
-   * space the {@code source:} and {@code target:} lines put before an unannotated dimension, {@code
-   * String []}.
-   */
-  private final boolean sourceSpelling;
-
   GenericTypePrettyPrintingVisitor(VisitorState state) {
     this(state, List.of());
   }
 
   GenericTypePrettyPrintingVisitor(VisitorState state, List<@Nullable TypePath> markedPaths) {
-    this(state, markedPaths, null, false, false);
-  }
-
-  private GenericTypePrettyPrintingVisitor(
-      VisitorState state,
-      List<@Nullable TypePath> markedPaths,
-      SuggestedFix.@Nullable Builder fix,
-      boolean omitBaseAnnotation,
-      boolean sourceSpelling) {
     this.state = state;
     this.markedPaths = markedPaths;
-    this.fix = fix;
-    this.omitBaseAnnotation = omitBaseAnnotation;
-    this.sourceSpelling = sourceSpelling;
-  }
-
-  /**
-   * Returns {@code type} printed as source code for {@code fix} to paste into the compilation unit
-   * {@code state} is in: a class or annotation that a simple name does not reach there is imported
-   * by {@code fix}, or qualified where an import would clash. NullAway's synthetic
-   * {@code @Nullable} prints as JSpecify's.
-   *
-   * @param omitBaseAnnotation whether to leave out the {@code @Nullable} of the base type, the
-   *     leftmost type the declaration's type tree names, because the declaration states it among
-   *     its modifiers
-   */
-  static String printForFix(
-      Type type, VisitorState state, SuggestedFix.Builder fix, boolean omitBaseAnnotation) {
-    return type.accept(
-        new GenericTypePrettyPrintingVisitor(state, List.of(), fix, omitBaseAnnotation, true),
-        null);
-  }
-
-  /**
-   * Returns {@code type} as a {@code possible fix:} line names it: under simple names, as the
-   * {@code source:} and {@code target:} lines print it, with each array spelled as a declaration
-   * writes it.
-   */
-  static String printForFixLine(Type type, VisitorState state) {
-    return type.accept(
-        new GenericTypePrettyPrintingVisitor(state, List.of(), null, false, true), null);
-  }
-
-  /**
-   * Returns the type-use annotation on {@code type} itself that the printer prints, or {@code null}
-   * if it prints none. The printer prints the first annotation whose simple name is {@code
-   * Nullable} and drops every other one, including a nullable annotation of another name.
-   */
-  static Attribute.@Nullable TypeCompound printedAnnotation(Type type) {
-    for (Attribute.TypeCompound compound : type.getAnnotationMirrors()) {
-      if (compound.type.tsym.getSimpleName().contentEquals("Nullable")) {
-        return compound;
-      }
-    }
-    return null;
-  }
-
-  /**
-   * Returns whether the printer prints {@code compound} as it is written: its simple name is {@code
-   * Nullable}, and it has no element values, which the printer never writes. So {@code @Nullable}
-   * is reproduced and {@code @Nullable("reason")} is not.
-   */
-  static boolean reproduces(Attribute.TypeCompound compound) {
-    return compound.type.tsym.getSimpleName().contentEquals("Nullable")
-        && compound.values.isEmpty();
-  }
-
-  /**
-   * Returns whether the printer prints every type-use annotation on {@code type} itself as it is
-   * written, which holds where there is none, or one that {@link #reproduces}. A wildcard's own
-   * annotations are never printed, so a wildcard holds this only where it has none.
-   */
-  static boolean printsEveryAnnotation(Type type) {
-    List<Attribute.TypeCompound> annotations = type.getAnnotationMirrors();
-    return annotations.isEmpty()
-        || (!(type instanceof Type.WildcardType)
-            && annotations.size() == 1
-            && reproduces(annotations.get(0)));
-  }
-
-  /**
-   * Returns whether the printer prints the enclosing type of {@code t} before its name, as in
-   * {@code Outer<String>.Inner}. It does for a member class with an enclosing instance, as javac's
-   * {@code ClassType.toString} does. A local class has no name qualified by its enclosing type, so
-   * it prints under its simple name even where it has an enclosing instance.
-   */
-  static boolean printsEnclosingType(Type.ClassType t) {
-    return t.getEnclosingType().hasTag(TypeTag.CLASS) && t.tsym.owner.kind == Kinds.Kind.TYP;
-  }
-
-  /**
-   * Returns the name to print for {@code symbol}, a class not printed inside its enclosing type or
-   * an annotation type.
-   */
-  private String name(Symbol.TypeSymbol symbol) {
-    return fix == null
-        ? symbol.getSimpleName().toString()
-        : SuggestedFixes.qualifyType(state, fix, symbol);
-  }
-
-  /** Returns the name to print for the nullable annotation {@code annotationType}. */
-  private String annotationName(Type annotationType) {
-    if (fix != null && GenericsChecks.isSyntheticNullnessAnnotation(annotationType)) {
-      return SuggestedFixes.qualifyType(state, fix, "org.jspecify.annotations.Nullable");
-    }
-    return name(annotationType.tsym);
-  }
-
-  /**
-   * Whether {@code t}, the node being printed, is the base type: the leftmost type the printed type
-   * names. That node is reached from the root through array elements and enclosing types only, and
-   * is neither an array nor a class printed after its enclosing type.
-   */
-  private boolean isBase(Type t) {
-    return !(t instanceof Type.ArrayType)
-        && !(t instanceof Type.ClassType classType && printsEnclosingType(classType))
-        && currentPath.steps().stream()
-            .allMatch(
-                step ->
-                    step.kind() == TypePath.Step.Kind.ARRAY_ELEMENT
-                        || step.kind() == TypePath.Step.Kind.ENCLOSING_TYPE);
   }
 
   /** Brackets {@code printed} when the node being printed sits at one of the requested paths. */
@@ -271,16 +126,12 @@ final class GenericTypePrettyPrintingVisitor
       return mark(t.toString());
     }
     StringBuilder sb = new StringBuilder();
-    boolean printsEnclosingType = printsEnclosingType(t);
-    if (printsEnclosingType) {
-      sb.append(descend(TypePath.Step.enclosingType(), t.getEnclosingType())).append('.');
+    Type enclosingType = t.getEnclosingType();
+    if (!ASTHelpers.isSameType(enclosingType, Type.noType, state)) {
+      sb.append(descend(TypePath.Step.enclosingType(), enclosingType)).append('.');
     }
-    String className = printsEnclosingType ? t.tsym.getSimpleName().toString() : name(t.tsym);
-    // a type annotation on a qualified name goes before its last segment: Map.@Nullable Entry
-    int lastDot = className.lastIndexOf('.');
-    sb.append(className, 0, lastDot + 1);
     appendNullableAnnotationIfPresent(t, sb);
-    sb.append(className, lastDot + 1, className.length());
+    sb.append(t.tsym.getSimpleName());
     if (t.getTypeArguments().nonEmpty()) {
       sb.append('<');
       StringBuilder arguments = new StringBuilder();
@@ -299,14 +150,16 @@ final class GenericTypePrettyPrintingVisitor
   }
 
   /**
-   * Appends {@code "@Nullable "} to {@code sb} if {@code t} has the annotation {@link
-   * #printedAnnotation} returns. We ignore all other type use annotations, including
-   * {@code @NonNull} as it is the default
+   * Appends {@code "@Nullable "} to {@code sb} if {@code t} has a type-use annotation whose simple
+   * name is {@code Nullable}. We ignore all other type use annotations, including {@code @NonNull}
+   * as it is the default
    */
   private void appendNullableAnnotationIfPresent(Type t, StringBuilder sb) {
-    Attribute.TypeCompound compound = printedAnnotation(t);
-    if (compound != null && !(omitBaseAnnotation && isBase(t))) {
-      sb.append('@').append(annotationName(compound.type)).append(' ');
+    for (Attribute.TypeCompound compound : t.getAnnotationMirrors()) {
+      if (compound.type.tsym.getSimpleName().contentEquals("Nullable")) {
+        sb.append("@Nullable ");
+        break;
+      }
     }
   }
 
@@ -340,12 +193,9 @@ final class GenericTypePrettyPrintingVisitor
   public String visitArrayType(Type.ArrayType t, @Nullable Void unused) {
     StringBuilder sb = new StringBuilder();
     sb.append(descend(TypePath.Step.arrayElement(), t.elemtype));
-    StringBuilder annotation = new StringBuilder();
-    appendNullableAnnotationIfPresent(t, annotation);
-    if (!sourceSpelling || annotation.length() > 0) {
-      sb.append(' ');
-    }
-    return mark(sb.append(annotation).append("[]").toString());
+    sb.append(' ');
+    appendNullableAnnotationIfPresent(t, sb);
+    return mark(sb.append("[]").toString());
   }
 
   @Override

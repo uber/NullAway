@@ -18,8 +18,8 @@ import org.jspecify.annotations.Nullable;
  * nullability diagnostic reported at one line of it.
  *
  * <p>The comparison is exact, so an expected message also states which lines the diagnostic does
- * not carry, such as a {@code possible fix:} line. A failure prints the expected message beside
- * every diagnostic the compilation reported.
+ * not carry, such as a {@code note:} line. A failure prints the expected message beside every
+ * diagnostic the compilation reported.
  *
  * <p>Every diagnostic a test compares must also hold the invariants {@link #checkNotes} states,
  * whatever message the test expects.
@@ -179,11 +179,9 @@ abstract class MismatchMessageTestBase extends NullAwayTestsBase {
 
   /**
    * Matches one diagnostic text exactly. Error Prone prints the matcher when no diagnostic on the
-   * marked line matches it, so {@link #toString} is the expected message. The {@code Did you mean}
-   * line Error Prone appends for an attached fix is part of the expected message, so a test that
-   * expects none states that the diagnostic carries no edit; {@link FixTests} applies the edits.
-   * What {@link #checkNotes} finds wrong in a diagnostic it is shown goes to {@code violations},
-   * and where that is {@code null}, fails the test at once.
+   * marked line matches it, so {@link #toString} is the expected message. What {@link #checkNotes}
+   * finds wrong in a diagnostic it is shown goes to {@code violations}, and where that is {@code
+   * null}, fails the test at once.
    */
   private record MessageIs(String expected, @Nullable Set<String> violations)
       implements Predicate<String> {
@@ -196,13 +194,10 @@ abstract class MismatchMessageTestBase extends NullAwayTestsBase {
       if (!diagnostic.startsWith(PREFIX)) {
         return false;
       }
-      int link = diagnostic.indexOf(LINK_LINE);
-      if (link < 0) {
+      if (!diagnostic.endsWith(LINK_LINE)) {
         return false;
       }
-      // Error Prone appends "\n  Did you mean '...'?" after the link line; the expected message
-      // carries it as its last line
-      String edit = diagnostic.substring(link + LINK_LINE.length());
+      int link = diagnostic.length() - LINK_LINE.length();
       String message = diagnostic.substring(PREFIX.length(), link);
       List<String> broken = checkNotes(message);
       if (violations != null) {
@@ -210,7 +205,7 @@ abstract class MismatchMessageTestBase extends NullAwayTestsBase {
       } else if (!broken.isEmpty()) {
         throw new AssertionError(String.join("\n", broken));
       }
-      return (message + (edit.isEmpty() ? "" : edit.substring(1) + "\n")).equals(expected);
+      return message.equals(expected);
     }
 
     @Override

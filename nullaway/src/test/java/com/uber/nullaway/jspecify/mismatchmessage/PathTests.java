@@ -197,7 +197,6 @@ public class PathTests extends MismatchMessageTestBase {
             target: Collection<? extends Object>
                                          ^^^^^^
             note: the unbounded wildcard ? in List<?> has the upper bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
-            possible fix: declare l as @Nullable List<? extends Object>
         """,
         """
         static void take(Collection<? extends Object> c) {}
@@ -258,7 +257,6 @@ public class PathTests extends MismatchMessageTestBase {
                                               ^^^^^^^^^^^^^^^^
             target: List<String>
                          ^^^^^^
-            possible fix: declare l as List<@Nullable String>
         """,
         """
         void test(List<? extends List<@Nullable String>> wl) {

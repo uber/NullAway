@@ -19,7 +19,6 @@ public class TraversalCostTests extends MismatchMessageTestBase {
                       ^^^^^^^^^^^^^^^^
             target: P<String, L24<?>>
                       ^^^^^^
-            possible fix: declare x as P<@Nullable String, L24<?>>
         """,
         """
         interface P<A extends @Nullable Object, B> {}
@@ -67,7 +66,6 @@ public class TraversalCostTests extends MismatchMessageTestBase {
                                      ^^^^^^^^^^^^^^^^
             target: List<Box<L24<?>, String>>
                                      ^^^^^^
-            possible fix: declare x as List<Box<L24<?>, @Nullable String>>
         """,
         """
         interface P<A extends @Nullable Object, B> {}

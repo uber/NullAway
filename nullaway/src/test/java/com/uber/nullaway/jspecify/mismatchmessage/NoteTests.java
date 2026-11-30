@@ -24,7 +24,6 @@ public class NoteTests extends MismatchMessageTestBase {
             target: Collection<? extends Object>
                                          ^^^^^^
             note: the unbounded wildcard ? in List<?> has the upper bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
-            possible fix: declare list as List<? extends Object>
         """,
         """
         Collection<Object> copy(List<?> list) {
@@ -55,7 +54,6 @@ public class NoteTests extends MismatchMessageTestBase {
             target: Triple<String, ? extends Object, ?>
                                              ^^^^^^
             note: the unbounded wildcard ? in Triple<String, ?, ...> has the upper bound of type parameter B of Triple, which is @Nullable Object (JLS 5.1.10)
-            possible fix: declare t as Triple<String, ? extends Object, List<String>>
         """,
         """
         static class Triple<A extends @Nullable Object, B extends @Nullable Object, C extends @Nullable Object> {}
@@ -77,7 +75,6 @@ public class NoteTests extends MismatchMessageTestBase {
             target: Foo<String, ? extends List<String>>
                                           ^^^^^^^^^^^^
             note: the unbounded wildcard ? in Foo<String, ?> has the upper bound of type parameter B of Foo, which is @Nullable List<String> (JLS 5.1.10)
-            possible fix: declare f as Foo<String, ? extends List<String>>
         """,
         """
         static class Foo<A extends @Nullable Object, B extends @Nullable List<A>> {}
@@ -203,7 +200,6 @@ public class NoteTests extends MismatchMessageTestBase {
             target: List<? extends List<? extends Object>>
                                                   ^^^^^^
             note: the unbounded wildcard ? in List<?> has the upper bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
-            possible fix: declare l as List<? extends List<? extends Object>>
         """,
         """
         static void take(List<? extends List<? extends Object>> l) {}
@@ -224,7 +220,6 @@ public class NoteTests extends MismatchMessageTestBase {
             target: List<? extends List<? extends Object> []>
                                                   ^^^^^^
             note: the unbounded wildcard ? in List<?> has the upper bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
-            possible fix: declare l as List<? extends List<? extends Object>[]>
         """,
         """
         static void take(List<? extends List<? extends Object>[]> l) {}
@@ -294,7 +289,6 @@ public class NoteTests extends MismatchMessageTestBase {
                 target: Collection<? extends Object>
                                              ^^^^^^
                 note: the unbounded wildcard ? in List<?> has the upper bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
-                possible fix: declare l as List<? extends Object>
             """,
             "SUBSTITUTED_AFTER_AN_EARLIER_VIEW",
             """
@@ -485,7 +479,6 @@ public class NoteTests extends MismatchMessageTestBase {
                              ^
                 target: Base<? extends List<String>>
                                        ^^^^^^^^^^^^
-                possible fix: declare s as SubL<? extends List<String>>
             """,
             "SUBCLASS_BOUND_INSIDE_A_LIST",
             """
@@ -494,7 +487,6 @@ public class NoteTests extends MismatchMessageTestBase {
                              ^
                 target: Base<? extends List<? extends Object>>
                                                       ^^^^^^
-                possible fix: declare s as SubW<? extends Object>
             """,
             "BOUND_HOLDS_A_WILDCARD",
             """
@@ -557,7 +549,6 @@ public class NoteTests extends MismatchMessageTestBase {
                 target: Base<? extends Object>
                                        ^^^^^^
                 note: the unbounded wildcard ? in Sub<?> has the upper bound of type parameter T of Sub, which is @Nullable Object (JLS 5.1.10)
-                possible fix: declare s as Sub<? extends Object>
             """),
         """
         static class Base<U extends @Nullable Object> {}
@@ -633,7 +624,6 @@ public class NoteTests extends MismatchMessageTestBase {
                 target: Dep<?, ? extends List<? extends Object>>
                                                         ^^^^^^
                 note: the unbounded wildcard ? in Dep<..., ?> has the upper bound of type parameter B of Dep, which is List<A> (JLS 5.1.10)
-                possible fix: declare d as Dep<? extends Object, ?>
             """,
             "DEPENDS_ON_ITSELF",
             """
@@ -643,7 +633,6 @@ public class NoteTests extends MismatchMessageTestBase {
                 target: Self<? extends Comparable<?>>
                                        ^^^^^^^^^^^^^
                 note: the unbounded wildcard ? in Self<?> has the upper bound of type parameter T of Self, which is @Nullable Comparable<T> (JLS 5.1.10)
-                possible fix: declare s as Self<? extends Comparable<?>>
             """,
             "DEPENDS_ON_A_WILDCARD_AND_A_STATED_ARGUMENT",
             """
@@ -653,7 +642,6 @@ public class NoteTests extends MismatchMessageTestBase {
                 target: Tri<?, String, ? extends Map<? extends Object, String>>
                                                                ^^^^^^
                 note: the unbounded wildcard ? in Tri<..., String, ?> has the upper bound of type parameter B of Tri, which is Map<A, String> (JLS 5.1.10)
-                possible fix: declare t as Tri<? extends Object, String, ?>
             """,
             "DEPENDS_ON_A_STATED_ARGUMENT",
             """
@@ -687,6 +675,29 @@ public class NoteTests extends MismatchMessageTestBase {
         void dependsOnAStatedArgument(Dep<@Nullable String, ?> d) {
           // BUG: Diagnostic matches: DEPENDS_ON_A_STATED_ARGUMENT
           takeStatedDep(d);
+        }
+        """);
+  }
+
+  @Test
+  public void aWildcardInAnEnclosingTypeArgumentGetsANote() {
+    assertMessage(
+        """
+        incompatible nullability in enclosing type -> type argument for T of Outer -> upper bound of wildcard: source has @Nullable Object where target requires Object
+            source: Outer<?>.Inner
+                          ^
+            target: Outer<? extends Object>.Inner
+                                    ^^^^^^
+            note: the unbounded wildcard ? in Outer<?> has the upper bound of type parameter T of Outer, which is @Nullable Object (JLS 5.1.10)
+        """,
+        """
+        static class Outer<T extends @Nullable Object> {
+          class Inner {}
+        }
+        static void take(Outer<? extends Object>.Inner inner) {}
+        void test(Outer<?>.Inner inner) {
+          // BUG: Diagnostic matches: MESSAGE
+          take(inner);
         }
         """);
   }

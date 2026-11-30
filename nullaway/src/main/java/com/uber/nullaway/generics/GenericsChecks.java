@@ -10,8 +10,6 @@ import com.google.common.base.Preconditions;
 import com.google.common.base.Verify;
 import com.google.common.collect.ImmutableSet;
 import com.google.errorprone.VisitorState;
-import com.google.errorprone.fixes.SuggestedFix;
-import com.google.errorprone.matchers.Description;
 import com.google.errorprone.suppliers.Suppliers;
 import com.google.errorprone.util.ASTHelpers;
 import com.sun.source.tree.AnnotatedTypeTree;
@@ -172,10 +170,6 @@ public final class GenericsChecks {
 
   /** Maps each {@code var}-declared local to its declaration path. */
   private final Map<Symbol, TreePath> varLocalDeclarations = new LinkedHashMap<>();
-
-  /** The local variable declarations a nullability mismatch fix rewrites, cleared per unit. */
-  private final LocalVariableDeclarations localVariableDeclarations =
-      new LocalVariableDeclarations();
 
   /**
    * PolyNull results inferred separately from generic call inference, cached by invocation
@@ -463,56 +457,37 @@ public final class GenericsChecks {
   }
 
   private void reportInvalidAssignmentInstantiationError(
-      Tree tree, Type lhsType, Type rhsType, ExpressionTree rhsTree, VisitorState state) {
+      Tree tree, Type lhsType, Type rhsType, VisitorState state) {
     reportNullabilityMismatch(
-        tree,
-        ErrorMessage.MessageTypes.ASSIGN_GENERIC_NULLABLE,
-        lhsType,
-        rhsType,
-        tree instanceof VariableTree variableTree ? variableTree : null,
-        rhsTree,
-        state);
+        tree, ErrorMessage.MessageTypes.ASSIGN_GENERIC_NULLABLE, lhsType, rhsType, state);
   }
 
   /**
    * Reports at {@code tree} that {@code sourceType} cannot be assigned to {@code targetType}, with
-   * the fixes {@link NullabilityMismatchMessage} finds attached. A suppressed error builds no
-   * message, since building one reruns the check.
+   * the message {@link NullabilityMismatchMessage} builds. A suppressed error builds no message,
+   * since building one reruns the check.
    */
   private void reportNullabilityMismatch(
       Tree tree,
       ErrorMessage.MessageTypes messageType,
       Type targetType,
       Type sourceType,
-      @Nullable VariableTree targetTypeDeclaration,
-      @Nullable ExpressionTree sourceExpression,
       VisitorState state) {
     ErrorBuilder errorBuilder = analysis.getErrorBuilder();
     if (errorBuilder.isSuppressed(messageType, state)) {
       return;
     }
-    NullabilityMismatchMessage.Report report =
-        new NullabilityMismatchMessage(this, config, handler, state)
-            .build(targetType, sourceType, targetTypeDeclaration, sourceExpression);
-    Description.Builder description = analysis.buildDescription(tree);
-    for (SuggestedFix fix : report.fixes()) {
-      description.addFix(fix);
-    }
+    String message =
+        new NullabilityMismatchMessage(this, config, handler, state).build(targetType, sourceType);
     state.reportMatch(
         errorBuilder.createErrorDescription(
-            new ErrorMessage(messageType, report.message()), description, state, null));
+            new ErrorMessage(messageType, message), analysis.buildDescription(tree), state, null));
   }
 
   private void reportInvalidReturnTypeError(
       ExpressionTree tree, Type methodType, Type returnType, VisitorState state) {
     reportNullabilityMismatch(
-        tree,
-        ErrorMessage.MessageTypes.RETURN_NULLABLE_GENERIC,
-        methodType,
-        returnType,
-        null,
-        tree,
-        state);
+        tree, ErrorMessage.MessageTypes.RETURN_NULLABLE_GENERIC, methodType, returnType, state);
   }
 
   private void reportMismatchedTypeForTernaryOperator(
@@ -542,8 +517,6 @@ public final class GenericsChecks {
         ErrorMessage.MessageTypes.PASS_NULLABLE_GENERIC,
         formalParameterType,
         actualParameterType,
-        null,
-        paramExpression,
         state);
   }
 
@@ -1014,62 +987,9 @@ public final class GenericsChecks {
       }
       boolean isAssignmentValid = subtypeParameterNullability(lhsType, rhsType, state);
       if (!isAssignmentValid) {
-        reportInvalidAssignmentInstantiationError(tree, lhsType, rhsType, rhsTree, state);
+        reportInvalidAssignmentInstantiationError(tree, lhsType, rhsType, state);
       }
     }
-  }
-
-  /**
-   * Whether the check of {@link #checkTypeParameterNullnessForAssignability} accepts {@code value}
-   * assigned to a local variable of type {@code localType}, for a type other than the local's
-   * declared one. A conditional expression is accepted where each of its branches is, as {@link
-   * #checkTypeParameterNullnessForConditionalExpression} checks each branch against the type of the
-   * local; a raw value is accepted, as the check skips it.
-   *
-   * @param localType the type to check the value against
-   * @param value the path to the initializer of the local or the right-hand side of an assignment
-   *     to it
-   * @param state the visitor state
-   * @return {@code false} where the check rejects {@code value} or a branch of it, and otherwise
-   *     {@code null} where the type of {@code value} or of a branch cannot be computed without
-   *     changing what the check later computes for it: a lambda or a method reference, which takes
-   *     its type from the target, and a generic call or diamond whose inference the check has not
-   *     yet run, since running it against {@code localType} would cache the result for the declared
-   *     type's check
-   */
-  @Nullable Boolean acceptsValueOfLocal(Type localType, TreePath value, VisitorState state) {
-    TreePath path = value;
-    while (path.getLeaf() instanceof ParenthesizedTree parenthesized) {
-      path = new TreePath(path, parenthesized.getExpression());
-    }
-    ExpressionTree expression = (ExpressionTree) path.getLeaf();
-    if (expression instanceof ConditionalExpressionTree conditional) {
-      Boolean trueBranch =
-          acceptsValueOfLocal(
-              localType, new TreePath(path, conditional.getTrueExpression()), state);
-      if (Boolean.FALSE.equals(trueBranch)) {
-        return false;
-      }
-      Boolean falseBranch =
-          acceptsValueOfLocal(
-              localType, new TreePath(path, conditional.getFalseExpression()), state);
-      if (Boolean.FALSE.equals(falseBranch)) {
-        return false;
-      }
-      return (trueBranch == null || falseBranch == null) ? null : true;
-    }
-    if (expression instanceof LambdaExpressionTree
-        || expression instanceof MemberReferenceTree
-        || (isCallNeedingInference(expression)
-            && !inferredTypeVarNullabilityForGenericCalls.containsKey(expression))) {
-      return null;
-    }
-    Type javacType = ASTHelpers.getType(expression);
-    if (javacType != null && typeOrNullIfRawNonArray(javacType) == null) {
-      return true;
-    }
-    Type valueType = getTypeForRhsOfAssignment(expression, path, localType, true, state, false);
-    return valueType == null ? null : subtypeParameterNullability(localType, valueType, state);
   }
 
   private static boolean isAssignmentToLocalVariable(Tree tree) {
@@ -4699,8 +4619,8 @@ public final class GenericsChecks {
   }
 
   /**
-   * Clears the inference caches and the index of local variable declarations. Call after each
-   * CompilationUnit; otherwise they keep trees alive and leak memory.
+   * Clears the inference caches. Call after each CompilationUnit; otherwise the caches keep trees
+   * alive and leak memory.
    */
   public void clearCache() {
     inferenceResultsBySite.clear();
@@ -4710,12 +4630,6 @@ public final class GenericsChecks {
     inferredVarLocalTypes.clear();
     varLocalDeclarations.clear();
     nestedNullabilityRepairInProgress.clear();
-    localVariableDeclarations.clear();
-  }
-
-  /** Returns the index of local variable declarations of the compilation unit being analyzed. */
-  LocalVariableDeclarations localVariableDeclarations() {
-    return localVariableDeclarations;
   }
 
   public boolean isNullableAnnotated(Type type) {

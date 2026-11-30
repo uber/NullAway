@@ -1,37 +1,20 @@
 package com.uber.nullaway.generics;
 
-import static com.uber.nullaway.generics.TypeMetadataBuilder.TYPE_METADATA_BUILDER;
-
 import com.google.common.base.Verify;
-import com.google.common.collect.ImmutableSet;
-import com.google.common.collect.Sets;
 import com.google.errorprone.VisitorState;
-import com.google.errorprone.fixes.SuggestedFix;
 import com.google.errorprone.util.ASTHelpers;
-import com.sun.source.tree.AnnotationTree;
-import com.sun.source.tree.ExpressionTree;
-import com.sun.source.tree.LambdaExpressionTree;
-import com.sun.source.tree.Tree;
-import com.sun.source.tree.VariableTree;
-import com.sun.source.util.TreePath;
 import com.sun.tools.javac.code.BoundKind;
 import com.sun.tools.javac.code.Symbol;
-import com.sun.tools.javac.code.Symtab;
 import com.sun.tools.javac.code.Type;
 import com.sun.tools.javac.code.Types;
-import com.sun.tools.javac.tree.JCTree;
 import com.sun.tools.javac.util.ListBuffer;
 import com.uber.nullaway.Config;
-import com.uber.nullaway.Nullness;
 import com.uber.nullaway.handlers.Handler;
 import java.util.ArrayList;
-import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.function.Function;
 import java.util.function.Predicate;
-import javax.lang.model.element.ElementKind;
-import javax.lang.model.type.TypeKind;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -48,7 +31,6 @@ import org.jspecify.annotations.Nullable;
  *     target: Map&lt;? extends Object, String&gt;
  *                           ^^^^^^
  *     note: the unbounded wildcard ? in Map&lt;?, String&gt; has the upper bound of type parameter K of Map, which is @Nullable Object (JLS 5.1.10)
- *     possible fix: declare m as Map&lt;? extends Object, String&gt;
  * </pre>
  *
  * <p>The message is built from the positions the check itself rejected, which {@link
@@ -61,15 +43,13 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>Each line opens with a key that means the same thing wherever it appears: {@code source} is
  * the source type, {@code source supertype} the supertype of it the check compared, {@code target}
- * the target type, {@code path} where in the type one difference sits, {@code note} a fact about
- * the source that its printed form does not show, and {@code possible fix} a declaration whose
- * rewritten type the check accepts, which callers or other assignments may still reject. Java
- * constructs are named in the terms of the JLS, as {@code type argument for K of Map}, {@code upper
- * bound of wildcard}, and {@code component type}, and nullness in those of JSpecify. Where there
- * are several differences, each gets a numbered entry with its own {@code path}, {@code source},
- * and {@code target}, five at most, and {@code and N more differing positions, not listed} counts
- * the rest. The keys of the type lines are padded to one width, so the types of one message start
- * in the same column.
+ * the target type, {@code path} where in the type one difference sits, and {@code note} a fact
+ * about the source that its printed form does not show. Java constructs are named in the terms of
+ * the JLS, as {@code type argument for K of Map}, {@code upper bound of wildcard}, and {@code
+ * component type}, and nullness in those of JSpecify. Where there are several differences, each
+ * gets a numbered entry with its own {@code path}, {@code source}, and {@code target}, five at
+ * most, and {@code and N more differing positions, not listed} counts the rest. The keys of the
+ * type lines are padded to one width, so the types of one message start in the same column.
  *
  * <h2>The first line</h2>
  *
@@ -115,52 +95,6 @@ import org.jspecify.annotations.Nullable;
  * printed type is the one the capture instantiates. Where the node is one a side does not print, as
  * with the bound an unbounded wildcard leaves implicit, the caret rises to the deepest node that
  * side does print, and for the source a {@code note} says what the reader cannot see there.
- *
- * <h2>The fixes</h2>
- *
- * <p>A {@code possible fix} line names the declaration it rewrites and the type it declares: the
- * source variable with explicit wildcard bounds, or the target variable with {@code @Nullable}
- * added. Each candidate is checked before it is printed: it is passed to the predicate that
- * rejected the assignment, and it has to print as Java a reader could write, since a type the check
- * accepts may still print {@code capture of ?}. Where both candidates pass, the message lists them
- * under {@code possible fixes}, the source first, each with the condition under which it is the
- * right one.
- *
- * <p>The source fix of a local or resource variable of the compilation unit being analyzed is
- * checked once more: the rewrite makes the variable's type less nullable, so the values assigned to
- * it, its initializer and the right-hand side of each assignment to it, are the only
- * pseudo-assignments it can break. The source fix is offered only where the check is shown to
- * accept each of them against the rewritten type. Each branch of a conditional expression counts as
- * a value of its own, and a raw value is accepted, as the check skips it. A lambda, a method
- * reference, or a generic call or diamond whose inference the check has not run yet cannot be shown
- * accepted, so a variable holding one gets no source fix. The elements an enhanced {@code for} loop
- * gives its variable count as accepted, since no generic check compares them with its type. Only
- * the source fix comes with an Error Prone fix that makes the edit, and only where the variable is
- * a local other than an enhanced {@code for} variable, and its declaration writes its type out
- * before the name and declares no other variable. A run that suggests suppressions asks for the
- * suppression instead. A parameter or a field gets the line without the check or the edit: its type
- * is a contract that callers, overriders, and other assignments rely on, and the check that accepts
- * the rewrite consults none of them. A parameter of a lambda expression gets no source fix, since
- * the functional interface fixes its type. A variable of any other kind gets none either; {@link
- * #FIXABLE_SOURCE_KINDS} gives the reason for each. The target fix never gets the edit, since the
- * rewritten variable may be read as a source anywhere in its scope.
- *
- * <p>The two candidates differ in what they presume. Writing an explicit bound on a wildcard the
- * source declaration already writes is a mechanical fix of that wildcard, so it is offered wherever
- * it works. Changing the target type is a claim about which side of a contract is wrong, which this
- * class cannot know, so it comes with two limits: it is offered only where the target type is
- * written at the diagnostic itself, as it is in a variable declaration, and it only ever adds
- * {@code @Nullable}. At a call the target type comes from a signature somewhere else, and proposing
- * an edit to it would be a guess at what that signature is for; taking a {@code @Nullable} away
- * would be a guess of the same kind about a contract the author stated on purpose.
- *
- * <p>A fix also has to survive printing. The printer shows an annotation named {@code Nullable}
- * without its element values, shows none on a wildcard, and drops every other type-use annotation,
- * a custom nullable annotation of another name included. It also writes the dimensions of a nested
- * array in the reverse of the order a declaration gives them. So a fix is not offered where the
- * declared type it replaces or the type it declares carries an annotation the printer would drop or
- * change, such as {@code @Nullable("reason")}, an annotated wildcard, or an annotation on a
- * dimension of a nested array.
  */
 final class NullabilityMismatchMessage {
 
@@ -200,31 +134,13 @@ final class NullabilityMismatchMessage {
   private static final int TYPE_LABEL_WIDTH = SOURCE_LABEL.length();
 
   /**
-   * The text of a diagnostic and the fixes to attach to it.
-   *
-   * @param message the text
-   * @param fixes each an alternative edit after which the check accepts the pseudo-assignment, in
-   *     the order the text names them
-   */
-  record Report(String message, List<SuggestedFix> fixes) {}
-
-  /**
    * Builds the diagnostic for an assignment, a return, or an argument the nullability check
    * rejected.
    *
    * @param targetType the type the pseudo-assignment assigns to
    * @param sourceType the type of the value assigned
-   * @param targetTypeDeclaration the declaration of a variable whose type is {@code targetType}
-   *     where the diagnostic is reported at it, which admits a fix of the target type; {@code null}
-   *     elsewhere
-   * @param sourceExpression the expression whose type is {@code sourceType}, which admits a fix of
-   *     the declaration it names; {@code null} where there is none
    */
-  Report build(
-      Type targetType,
-      Type sourceType,
-      @Nullable VariableTree targetTypeDeclaration,
-      @Nullable ExpressionTree sourceExpression) {
+  String build(Type targetType, Type sourceType) {
     NullabilityMismatches recorded =
         new NullabilityMismatches(targetType, sourceType, state.getTypes(), config);
     new CheckIdenticalNullabilityVisitor(state, checks, config, handler, recorded)
@@ -281,240 +197,17 @@ final class NullabilityMismatchMessage {
     for (int i = 0; i < listed.size(); i++) {
       message.append(mismatchDetail(listed.get(i), numbered ? i + 1 : 0, sourceType, printedView));
     }
-    // a numbered entry stands apart from the next, so the list stays readable, and what follows
-    // the list stands apart from it in the same way
-    String separator = numbered ? "\n" : "";
     if (mismatches.size() > listed.size()) {
+      // a numbered entry stands apart from the next, so the list stays readable, and the count
+      // after the list stands apart from it in the same way
       message.append(
           String.format(
               "%s\n  and %d more differing position%s, not listed",
-              separator,
+              numbered ? "\n" : "",
               mismatches.size() - listed.size(),
               mismatches.size() - listed.size() == 1 ? "" : "s"));
     }
-    Symbol.VarSymbol sourceVariable = sourceVariable(sourceExpression, sourceType);
-    // the declared type is checked as well as the rewritten one, since a rewrite builds new nodes
-    // and drops an annotation the declaration writes on the node it replaces
-    Type rewrittenSourceType =
-        (sourceVariable == null || !isDeclarable(sourceVariable.type))
-            ? null
-            : sourceTypeFix(targetType, sourceType, mismatches);
-    TreePath sourceDeclaration = null;
-    // the type of a parameter or a field is a contract that callers, overriders, and other
-    // assignments rely on, and the check that accepts the rewrite consults none of them
-    if (sourceVariable != null
-        && rewrittenSourceType != null
-        && LocalVariableDeclarations.isLocalOrResource(sourceVariable)) {
-      if (valuesAccept(sourceVariable, rewrittenSourceType)) {
-        sourceDeclaration =
-            checks
-                .localVariableDeclarations()
-                .find(sourceVariable, state.getPath().getCompilationUnit());
-      } else {
-        // a value the variable holds rejects the rewrite, or may, so the fix could move the error
-        rewrittenSourceType = null;
-      }
-    }
-    Symbol.VarSymbol targetVariable =
-        targetTypeDeclaration == null ? null : ASTHelpers.getSymbol(targetTypeDeclaration);
-    Type rewrittenTargetType =
-        (targetVariable == null || !isDeclarable(targetVariable.type))
-            ? null
-            : targetTypeFix(targetType, sourceType, mismatches);
-    List<SuggestedFix> fixes = new ArrayList<>();
-    if (sourceVariable != null && rewrittenSourceType != null) {
-      message.append(separator);
-      if (targetVariable != null && rewrittenTargetType != null) {
-        message.append(
-            String.format(
-                "\n  possible fixes:\n    if %s never holds null: %s\n    if it may: %s",
-                sourceVariable.getSimpleName(),
-                declaration(sourceVariable, rewrittenSourceType),
-                declaration(targetVariable, rewrittenTargetType)));
-      } else {
-        message
-            .append("\n  possible fix: ")
-            .append(declaration(sourceVariable, rewrittenSourceType));
-      }
-      // a loop variable's line is offered because no check compares the loop's elements with
-      // its type, so no error can move to them; an edit would rest on that missing check rather
-      // than on a check that passed, so none is attached
-      if (sourceDeclaration != null
-          && !checks.localVariableDeclarations().isLoopVariable(sourceVariable)) {
-        addSourceFixEdit(fixes, sourceDeclaration, rewrittenSourceType);
-      }
-    } else if (targetVariable != null && rewrittenTargetType != null) {
-      // the target's uses as a source can be anywhere, and the check that accepts the rewrite
-      // consults none of them, so the fix gets no edit
-      message
-          .append(separator)
-          .append("\n  possible fix: ")
-          .append(declaration(targetVariable, rewrittenTargetType));
-    }
-    return new Report(message.toString(), fixes);
-  }
-
-  /** Returns {@code declare <variable> as <type>}, the text of a fix. */
-  private String declaration(Symbol.VarSymbol variable, Type type) {
-    return String.format(
-        "declare %s as %s",
-        variable.getSimpleName(), GenericTypePrettyPrintingVisitor.printForFixLine(type, state));
-  }
-
-  /**
-   * Whether the check is shown to accept against {@code type} every value assigned to {@code
-   * variable}, a local or resource variable of the compilation unit being analyzed: its initializer
-   * and the right-hand side of each assignment to it. The elements an enhanced {@code for} loop
-   * gives its variable count as accepted, since no generic check compares them with its type.
-   * Returns {@code false} where one value is rejected or its type cannot be computed.
-   */
-  private boolean valuesAccept(Symbol.VarSymbol variable, Type type) {
-    LocalVariableDeclarations declarations = checks.localVariableDeclarations();
-    // a value whose acceptance is kept needs no path, so a path is rebuilt only where the check
-    // runs
-    Function<TreePath, TreePath> onSite = LocalVariableDeclarations.onSite(state.getPath());
-    boolean everyValueAccepts = true;
-    for (TreePath recorded :
-        declarations.assignedValues(variable, state.getPath().getCompilationUnit())) {
-      Boolean accepted =
-          declarations.acceptance(
-              recorded.getLeaf(),
-              type,
-              () -> {
-                TreePath value = onSite.apply(recorded);
-                return checks.acceptsValueOfLocal(type, value, state.withPath(value));
-              });
-      if (Boolean.FALSE.equals(accepted)) {
-        return false;
-      }
-      // an unknown value already leaves the fix out; the values after it are still checked so that
-      // their definite results are kept for the next diagnostic that reads the variable
-      everyValueAccepts &= accepted != null;
-    }
-    return everyValueAccepts;
-  }
-
-  /**
-   * Adds to {@code fixes} the edit that declares the local variable at {@code declarationPath},
-   * whose values all accept {@code type}, with {@code type}, where the declaration writes its type
-   * out before the name and declares no other variable, and the run does not suggest suppressions.
-   */
-  private void addSourceFixEdit(List<SuggestedFix> fixes, TreePath declarationPath, Type type) {
-    if (config.suggestSuppressions()) {
-      // the run asks for the suppression ErrorBuilder adds after these fixes, and patching
-      // applies only the first fix of a diagnostic
-      return;
-    }
-    VariableTree declaration = (VariableTree) declarationPath.getLeaf();
-    Tree typeTree = declaration.getType();
-    if (typeTree == null || ASTHelpers.hasImplicitType(declaration, state)) {
-      return; // diff-coverage: ignore -- javac versions differ in whether var gets a type tree
-    }
-    // in `List<?> a[]` the type tree spans the name, which replacing it would overwrite
-    if (checks.localVariableDeclarations().sharesTypeTree(declaration)
-        || state.getEndPosition(typeTree) > ((JCTree) declaration).pos) {
-      return;
-    }
-    SuggestedFix.Builder fix = SuggestedFix.builder();
-    String printed =
-        GenericTypePrettyPrintingVisitor.printForFix(
-            type, state.withPath(declarationPath), fix, hasNullableModifier(declaration));
-    fixes.add(fix.replace(typeTree, printed).build());
-  }
-
-  /**
-   * Whether {@code declaration} writes a nullable annotation among its modifiers, where a type-use
-   * annotation applies to the base type and lies outside the type tree.
-   */
-  private boolean hasNullableModifier(VariableTree declaration) {
-    for (AnnotationTree annotation : declaration.getModifiers().getAnnotations()) {
-      Symbol annotationSymbol = ASTHelpers.getSymbol(annotation.getAnnotationType());
-      if (annotationSymbol != null
-          && Nullness.isNullableAnnotation(
-              annotationSymbol.getQualifiedName().toString(), config)) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  /**
-   * The kinds of variable that can get a source fix. The type of a local or resource variable is
-   * not a contract, so it gets the fix where each of its values is shown to accept the rewrite. The
-   * type of a parameter or a field is a contract, so it gets the line as text, with no check of its
-   * values and no edit; a parameter of a lambda expression gets none (see {@link
-   * #isLambdaParameter}). The other kinds get none:
-   *
-   * <ul>
-   *   <li>a pattern variable takes its value from the expression the pattern matches, which the
-   *       value check of a local does not cover;
-   *   <li>a catch parameter has a type that takes no type arguments (JLS 8.1.2, 14.20), so it is
-   *       never the source of a generic mismatch;
-   *   <li>an enum constant has the type of its enum, which declares no type parameters (JLS 8.9),
-   *       so no bound written on it can change the mismatch;
-   *   <li>a record component is read through its field or its accessor, so no source expression
-   *       names it.
-   * </ul>
-   */
-  private static final ImmutableSet<ElementKind> FIXABLE_SOURCE_KINDS =
-      Sets.immutableEnumSet(
-          ElementKind.LOCAL_VARIABLE,
-          ElementKind.RESOURCE_VARIABLE,
-          ElementKind.PARAMETER,
-          ElementKind.FIELD);
-
-  /**
-   * Returns the variable {@code sourceExpression} reads, where it is of a kind in {@link
-   * #FIXABLE_SOURCE_KINDS} and is declared in the compilation unit being analyzed with the very
-   * type {@code sourceType}, so that a rewrite of that type is a rewrite of the declaration; {@code
-   * null} otherwise.
-   */
-  private Symbol.@Nullable VarSymbol sourceVariable(
-      @Nullable ExpressionTree sourceExpression, Type sourceType) {
-    if (sourceExpression == null
-        || !(ASTHelpers.getSymbol(ASTHelpers.stripParentheses(sourceExpression))
-            instanceof Symbol.VarSymbol variable)
-        || !FIXABLE_SOURCE_KINDS.contains(variable.getKind())
-        || isLambdaParameter(variable)) {
-      return null;
-    }
-    // a member read through a parameterized receiver has a type the declaration does not state,
-    // such as the List<String> a field declared List<T> has in a Box<String>
-    if (!GenericsChecks.prettyTypeForError(variable.type, state)
-        .equals(GenericsChecks.prettyTypeForError(sourceType, state))) {
-      return null;
-    }
-    Symbol.ClassSymbol outermostClass = variable.outermostClass();
-    return outermostClass != null
-            && outermostClass.sourcefile != null
-            && outermostClass.sourcefile.equals(
-                state.getPath().getCompilationUnit().getSourceFile())
-        ? variable
-        : null;
-  }
-
-  /**
-   * Whether {@code variable} is a parameter of a lambda expression enclosing the site being
-   * analyzed, which is where a read of it can be. The functional interface fixes the type of such a
-   * parameter: javac rejects a declared type the function type does not have (JLS 15.27.3), and
-   * NullAway reports one that differs from it only in nullness, as {@code List<? extends Object>}
-   * for {@code List<?>}, as a parameter that does not match the one it overrides. So a rewrite of
-   * its type moves the error rather than fixing it.
-   */
-  private boolean isLambdaParameter(Symbol.VarSymbol variable) {
-    if (variable.getKind() != ElementKind.PARAMETER) {
-      return false;
-    }
-    for (TreePath path = state.getPath(); path != null; path = path.getParentPath()) {
-      if (path.getLeaf() instanceof LambdaExpressionTree lambda) {
-        for (VariableTree parameter : lambda.getParameters()) {
-          if (variable.equals(ASTHelpers.getSymbol(parameter))) {
-            return true;
-          }
-        }
-      }
-    }
-    return false;
+    return message.toString();
   }
 
   /**
@@ -1115,273 +808,6 @@ final class NullabilityMismatchMessage {
               : "...");
     }
     return holder.tsym.getSimpleName() + "<" + String.join(", ", printed) + ">";
-  }
-
-  /**
-   * Returns {@code sourceType} with an explicit upper bound written out for each unbounded wildcard
-   * whose implicit {@code @Nullable} bound the target rejects, where that type is one a reader can
-   * declare and the check accepts it, and {@code null} otherwise.
-   */
-  private @Nullable Type sourceTypeFix(
-      Type targetType, Type sourceType, List<NullabilityMismatches.Mismatch> mismatches) {
-    Type rewrittenSourceType = rewriteWithExplicitBounds(sourceType, mismatches);
-    if (rewrittenSourceType == null || !isDeclarable(rewrittenSourceType)) {
-      return null;
-    }
-    // the check's own comparison rather than a prediction of it: a rewrite that leaves a mismatch
-    // writing a bound out does not address, such as a nullness difference on a concrete type
-    // argument, would only produce the same diagnostic again
-    return checks.subtypeParameterNullability(targetType, rewrittenSourceType, state)
-        ? rewrittenSourceType
-        : null;
-  }
-
-  /**
-   * Returns {@code targetType} with {@code @Nullable} added at every rejected position, where the
-   * source has {@code @Nullable} at each of them, the result is a type a reader can declare, and
-   * the check accepts the source against it; {@code null} otherwise, including where a position
-   * would need a {@code @Nullable} removed. Whether it is offered at all is the caller's decision,
-   * which the class comment states.
-   */
-  private @Nullable Type targetTypeFix(
-      Type targetType, Type sourceType, List<NullabilityMismatches.Mismatch> mismatches) {
-    Type rewrittenTargetType = targetType;
-    for (NullabilityMismatches.Mismatch mismatch : mismatches) {
-      Type rewritten = withNullableAddedFrom(mismatch.sourceNode(), mismatch.targetNode());
-      TypePath targetNodePath = mismatch.targetNodePath();
-      if (rewritten == null || targetNodePath == null) {
-        return null;
-      }
-      rewrittenTargetType = replaceAt(rewrittenTargetType, targetNodePath.steps(), 0, rewritten);
-      if (rewrittenTargetType == null) {
-        return null; // diff-coverage: ignore -- see replaceAt
-      }
-    }
-    return isDeclarable(rewrittenTargetType)
-            && checks.subtypeParameterNullability(rewrittenTargetType, sourceType, state)
-        ? rewrittenTargetType
-        : null;
-  }
-
-  /**
-   * Returns {@code target} with {@code @Nullable} added where {@code source} carries it, or {@code
-   * null} where {@code source} is not {@code @Nullable}, {@code target} already is, or the
-   * annotation to copy cannot be found or is not one the printer {@linkplain
-   * GenericTypePrettyPrintingVisitor#reproduces reproduces}.
-   *
-   * <p>The fix only ever widens what the target accepts. Taking a {@code @Nullable} away, which is
-   * what the other direction would need, changes a contract the author stated on purpose, and no
-   * reading of the assignment says which of the two sides meant what.
-   */
-  private @Nullable Type withNullableAddedFrom(Type source, Type target) {
-    if (!checks.isNullableAnnotated(source) || checks.isNullableAnnotated(target)) {
-      return null;
-    }
-    return source.getAnnotationMirrors().stream()
-        .filter(annotation -> Nullness.isNullableAnnotation(annotation.type.toString(), config))
-        .findFirst()
-        // the copy keeps only the annotation's type, so one with element values is not copied
-        .filter(GenericTypePrettyPrintingVisitor::reproduces)
-        .map(annotation -> TypeSubstitutionUtils.typeWithAnnot(target, annotation.type))
-        .orElse(null);
-  }
-
-  /**
-   * Returns {@code type} with the node that {@code steps} reach, starting at {@code from}, replaced
-   * by {@code replacement}, or {@code null} where {@code type} has no such node. A path the
-   * recorder gives a target node it located always reaches a node, since the recorder follows the
-   * written target by position and a replacement keeps the shape of the type.
-   *
-   * <p>A path names the node because one {@code Type} instance can fill several positions, as one
-   * {@code String} does in {@code Map<String, String>}, and only one of them is to change.
-   */
-  private static @Nullable Type replaceAt(
-      Type type, List<TypePath.Step> steps, int from, Type replacement) {
-    if (from == steps.size()) {
-      return replacement;
-    }
-    TypePath.Step step = steps.get(from);
-    Type child =
-        switch (step.kind()) {
-          case TYPE_ARGUMENT ->
-              type instanceof Type.ClassType classType
-                      && step.index() < classType.getTypeArguments().size()
-                  ? classType.getTypeArguments().get(step.index())
-                  : null; // diff-coverage: ignore -- see the method comment
-          case ENCLOSING_TYPE ->
-              type instanceof Type.ClassType classType ? classType.getEnclosingType() : null;
-          case WILDCARD_UPPER_BOUND, WILDCARD_LOWER_BOUND ->
-              type instanceof Type.WildcardType wildcard
-                      && wildcard.kind
-                          == (step.kind() == TypePath.Step.Kind.WILDCARD_UPPER_BOUND
-                              ? BoundKind.EXTENDS
-                              : BoundKind.SUPER)
-                  ? wildcard.type
-                  : null; // diff-coverage: ignore -- see the method comment
-          case ARRAY_ELEMENT ->
-              type instanceof Type.ArrayType arrayType ? arrayType.elemtype : null;
-        };
-    if (child == null) {
-      return null; // diff-coverage: ignore -- see the method comment
-    }
-    Type replaced = replaceAt(child, steps, from + 1, replacement);
-    if (replaced == null) {
-      return null; // diff-coverage: ignore -- see the method comment
-    }
-    return switch (step.kind()) {
-      case TYPE_ARGUMENT -> {
-        Type.ClassType classType = (Type.ClassType) type;
-        List<Type> typeArguments = new ArrayList<>(classType.getTypeArguments());
-        typeArguments.set(step.index(), replaced);
-        yield TYPE_METADATA_BUILDER.createClassType(
-            classType, classType.getEnclosingType(), typeArguments);
-      }
-      case ENCLOSING_TYPE -> {
-        Type.ClassType classType = (Type.ClassType) type;
-        yield TYPE_METADATA_BUILDER.createClassType(
-            classType, replaced, classType.getTypeArguments());
-      }
-      case WILDCARD_UPPER_BOUND, WILDCARD_LOWER_BOUND ->
-          TYPE_METADATA_BUILDER.createWildcardType((Type.WildcardType) type, replaced);
-      case ARRAY_ELEMENT -> TYPE_METADATA_BUILDER.createArrayType((Type.ArrayType) type, replaced);
-    };
-  }
-
-  /**
-   * Returns {@code sourceType} with an explicit upper bound written out for every wildcard that
-   * gains one, or {@code null} if there is no such wildcard.
-   *
-   * <p>A wildcard gains an explicit bound when it is unbounded, its implicit bound is
-   * {@code @Nullable}, and the target requires a non-null class type there: writing that bound out
-   * is the whole of the fix this class knows how to propose. Whether the result is worth offering
-   * is decided by the caller, against the rewritten type rather than against this list.
-   *
-   * <p>Only a class type is written out as a bound. A type variable would have to be in scope where
-   * the source type is declared, which nothing here checks; no known input reaches that case, since
-   * a target bound naming a method's type variable fails inference before this class runs.
-   */
-  private @Nullable Type rewriteWithExplicitBounds(
-      Type sourceType, List<NullabilityMismatches.Mismatch> mismatches) {
-    // identity, not isSameType: a wildcard is rewritten where it occurs, not wherever an equal one
-    // does, and the same wildcard may be reported at several positions
-    IdentityHashMap<Type.WildcardType, Type> boundForWildcard = new IdentityHashMap<>();
-    for (NullabilityMismatches.Mismatch mismatch : mismatches) {
-      Type.WildcardType sourceWildcard = mismatch.sourceWildcard();
-      Type targetUpperBound = mismatch.targetUpperBound();
-      if (sourceWildcard == null
-          || targetUpperBound == null
-          || sourceWildcard.kind != BoundKind.UNBOUND) {
-        // only an unbounded wildcard gains an upper bound by being written out
-        continue;
-      }
-      if (targetUpperBound.getKind() != TypeKind.DECLARED
-          || Nullness.hasNullableAnnotation(
-              targetUpperBound.getAnnotationMirrors().stream(), config)
-          || !Nullness.hasNullableAnnotation(
-              mismatch.sourceNode().getAnnotationMirrors().stream(), config)) {
-        // the bound to write out is not a class type, or writing it out would not make the source
-        // wildcard non-null, which is the only fix this method knows
-        continue; // diff-coverage: ignore -- the check rejects only these
-      }
-      boundForWildcard.put(sourceWildcard, targetUpperBound);
-    }
-    if (boundForWildcard.isEmpty()) {
-      return null;
-    }
-    return sourceType.accept(
-        new Type.StructuralTypeMapping<@Nullable Void>() {
-          @Override
-          public Type visitWildcardType(Type.WildcardType t, @Nullable Void unused) {
-            Type targetBound = boundForWildcard.get(t);
-            return targetBound == null
-                ? super.visitWildcardType(t, null)
-                : new Type.WildcardType(
-                    targetBound, BoundKind.EXTENDS, Symtab.instance(state.context).boundClass);
-          }
-        },
-        null);
-  }
-
-  /**
-   * Returns whether {@code type} prints as a type a reader can declare, so that a fix pasting it
-   * says what the reader gets.
-   *
-   * <p>This mirrors {@link GenericTypePrettyPrintingVisitor}, which prints the annotation {@link
-   * GenericTypePrettyPrintingVisitor#printedAnnotation} returns without its element values, prints
-   * no annotation on a wildcard, and drops every other type-use annotation, so a type is declarable
-   * only where {@link GenericTypePrettyPrintingVisitor#printsEveryAnnotation} holds at each node.
-   * It prints the enclosing type only where {@link
-   * GenericTypePrettyPrintingVisitor#printsEnclosingType} holds, and has four arms whose output no
-   * declaration may hold or that denotes nothing: a captured wildcard prints as {@code capture of
-   * ?}, an intersection as {@code A & B}, an anonymous class under its binary name, and a type that
-   * did not resolve under a bare name. Dispatch is by visitor rather than by {@code instanceof}
-   * because {@link Type.CapturedType} extends {@link Type.TypeVar} and {@link
-   * Type.IntersectionClassType} extends {@link Type.ClassType}, so a chain of {@code instanceof}
-   * arms would classify a capture as a type variable.
-   */
-  private boolean isDeclarable(Type type) {
-    return type.accept(declarabilityVisitor, null);
-  }
-
-  private final Types.DefaultTypeVisitor<Boolean, @Nullable Void> declarabilityVisitor =
-      new Types.DefaultTypeVisitor<>() {
-        @Override
-        public Boolean visitClassType(Type.ClassType t, @Nullable Void unused) {
-          if (t.isIntersection()
-              || t.tsym.isAnonymous()
-              || !GenericTypePrettyPrintingVisitor.printsEveryAnnotation(t)) {
-            return false;
-          }
-          for (Type typeArgument : t.getTypeArguments()) {
-            if (!typeArgument.accept(this, null)) {
-              return false;
-            }
-          }
-          return !GenericTypePrettyPrintingVisitor.printsEnclosingType(t)
-              || t.getEnclosingType().accept(this, null);
-        }
-
-        @Override
-        public Boolean visitWildcardType(Type.WildcardType t, @Nullable Void unused) {
-          return GenericTypePrettyPrintingVisitor.printsEveryAnnotation(t)
-              && (t.kind == BoundKind.UNBOUND || t.type.accept(this, null));
-        }
-
-        @Override
-        public Boolean visitArrayType(Type.ArrayType t, @Nullable Void unused) {
-          // the printer writes the dimensions of a nested array innermost first, the reverse of the
-          // order a declaration gives them, so an annotated dimension would land on another one
-          if (t.elemtype instanceof Type.ArrayType && hasAnnotatedDimension(t)) {
-            return false;
-          }
-          return GenericTypePrettyPrintingVisitor.printsEveryAnnotation(t)
-              && t.elemtype.accept(this, null);
-        }
-
-        @Override
-        public Boolean visitCapturedType(Type.CapturedType t, @Nullable Void unused) {
-          return false; // diff-coverage: ignore -- no variable declares a capture
-        }
-
-        @Override
-        public Boolean visitErrorType(Type.ErrorType t, @Nullable Void unused) {
-          return false; // diff-coverage: ignore -- javac stops first
-        }
-
-        @Override
-        public Boolean visitType(Type t, @Nullable Void unused) {
-          return GenericTypePrettyPrintingVisitor.printsEveryAnnotation(t);
-        }
-      };
-
-  /** Returns whether {@code array} or an array it nests directly carries a type-use annotation. */
-  private static boolean hasAnnotatedDimension(Type.ArrayType array) {
-    for (Type t = array; t instanceof Type.ArrayType nested; t = nested.elemtype) {
-      if (!nested.getAnnotationMirrors().isEmpty()) {
-        return true;
-      }
-    }
-    return false;
   }
 
   /** Returns the named class declaring {@code typeVariable}, or {@code null} if there is none. */

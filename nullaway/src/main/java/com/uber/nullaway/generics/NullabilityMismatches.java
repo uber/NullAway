@@ -62,8 +62,6 @@ final class NullabilityMismatches {
    * @param path the steps the check took into the target, which the {@code path} line names
    * @param targetNode the node the target has there
    * @param sourceNode the node the source has there
-   * @param targetNodePath where {@code targetNode} sits in the target as written, or {@code null}
-   *     where it sits nowhere a printer shows, which is what a rewrite of the target has to address
    * @param targetCaret where the target's caret goes, or {@code null} where the target gets none
    * @param sourceCaret where the source's caret goes in the source as written, or {@code null}
    *     where the node the check compared sits nowhere in that type
@@ -73,11 +71,6 @@ final class NullabilityMismatches {
    * @param sourcePrintedNode the node under {@code sourceCaret}; where there is no such caret, the
    *     deepest node the compared view of the source prints. It is the wildcard itself where the
    *     node at fault lies below a bound the wildcard leaves implicit
-   * @param sourceWildcard the source wildcard whose upper bound the check compared at this
-   *     position, or {@code null} where the source states the type outright or the comparison was
-   *     not one of upper bounds
-   * @param targetUpperBound the upper bound the target requires there, which writing an explicit
-   *     bound on {@code sourceWildcard} would have to produce
    * @param sourceHiddenBound the upper bound the check compared for the wildcard under {@code
    *     sourceCaret} and the steps it took into that bound, where the printer does not show that
    *     bound; {@code null} otherwise
@@ -87,14 +80,11 @@ final class NullabilityMismatches {
       TypePath path,
       Type targetNode,
       Type sourceNode,
-      @Nullable TypePath targetNodePath,
       @Nullable TypePath targetCaret,
       @Nullable TypePath sourceCaret,
       @Nullable Type viewedSource,
       @Nullable TypePath viewCaret,
       Type sourcePrintedNode,
-      Type.@Nullable WildcardType sourceWildcard,
-      @Nullable Type targetUpperBound,
       @Nullable HiddenBound sourceHiddenBound) {}
 
   /**
@@ -153,16 +143,6 @@ final class NullabilityMismatches {
   }
 
   /**
-   * The upper bounds whose comparison is the current one.
-   *
-   * @param sourceWildcard the source wildcard the source bound belongs to, or {@code null} where
-   *     the source states the type outright
-   * @param targetUpperBound the upper bound the target requires
-   */
-  private record BoundComparison(
-      Type.@Nullable WildcardType sourceWildcard, Type targetUpperBound) {}
-
-  /**
    * Where the comparison stands. The visitor saves one before a descent and restores it after.
    *
    * @param targetSteps the steps taken into the target, named for the classes compared
@@ -176,7 +156,6 @@ final class NullabilityMismatches {
    * @param swapped whether the visitor's left side is the source, as inside the lower bound of a
    *     {@code ? super} wildcard, where the check asks whether that bound is a subtype of the
    *     source
-   * @param bound the upper bounds this comparison is of, or {@code null} where it is not of bounds
    */
   record Frame(
       TypePath targetSteps,
@@ -185,8 +164,7 @@ final class NullabilityMismatches {
       @Nullable Type viewedSource,
       @Nullable Track view,
       Type sourceShown,
-      boolean swapped,
-      @Nullable BoundComparison bound) {}
+      boolean swapped) {}
 
   private Frame frame;
 
@@ -209,8 +187,7 @@ final class NullabilityMismatches {
             null,
             null,
             sourceType,
-            false,
-            null);
+            false);
   }
 
   /** Returns the rejected positions, in the order the check compared them. */
@@ -256,8 +233,7 @@ final class NullabilityMismatches {
             viewedSource,
             view,
             frame.sourceShown(),
-            frame.swapped(),
-            frame.bound());
+            frame.swapped());
     return saved;
   }
 
@@ -300,24 +276,21 @@ final class NullabilityMismatches {
             TypePath.Step.Kind.TYPE_ARGUMENT,
             index,
             rhsView,
-            rhsView.getTypeArguments().get(index)),
-        null);
+            rhsView.getTypeArguments().get(index)));
   }
 
   /** Steps into the enclosing type of {@code lhs} and of {@code rhsView}. */
   Frame enterEnclosingType(Type.ClassType lhs, Type.ClassType rhsView) {
     return enter(
         new Step(TypePath.Step.Kind.ENCLOSING_TYPE, -1, lhs, lhs.getEnclosingType()),
-        new Step(TypePath.Step.Kind.ENCLOSING_TYPE, -1, rhsView, rhsView.getEnclosingType()),
-        null);
+        new Step(TypePath.Step.Kind.ENCLOSING_TYPE, -1, rhsView, rhsView.getEnclosingType()));
   }
 
   /** Steps into the component types of two arrays. */
   Frame enterArrayElement(Type.ArrayType lhs, Type.ArrayType rhs) {
     return enter(
         new Step(TypePath.Step.Kind.ARRAY_ELEMENT, -1, lhs, lhs.elemtype),
-        new Step(TypePath.Step.Kind.ARRAY_ELEMENT, -1, rhs, rhs.elemtype),
-        null);
+        new Step(TypePath.Step.Kind.ARRAY_ELEMENT, -1, rhs, rhs.elemtype));
   }
 
   /**
@@ -326,19 +299,13 @@ final class NullabilityMismatches {
    */
   Frame enterUpperBounds(
       @Nullable Type lhsWildcard, Type lhsBound, @Nullable Type rhsWildcard, Type rhsBound) {
-    BoundComparison bound =
-        lhsWildcard == null || frame.swapped()
-            ? null
-            : new BoundComparison(
-                rhsWildcard == null ? null : GenericsUtils.asWildcard(rhsWildcard), lhsBound);
     return enter(
         lhsWildcard == null
             ? null
             : new Step(TypePath.Step.Kind.WILDCARD_UPPER_BOUND, -1, lhsWildcard, lhsBound),
         rhsWildcard == null
             ? null
-            : new Step(TypePath.Step.Kind.WILDCARD_UPPER_BOUND, -1, rhsWildcard, rhsBound),
-        bound);
+            : new Step(TypePath.Step.Kind.WILDCARD_UPPER_BOUND, -1, rhsWildcard, rhsBound));
   }
 
   /**
@@ -353,8 +320,7 @@ final class NullabilityMismatches {
             new Step(TypePath.Step.Kind.WILDCARD_LOWER_BOUND, -1, lhsWildcard, lhsBound),
             rhsWildcard == null
                 ? null
-                : new Step(TypePath.Step.Kind.WILDCARD_LOWER_BOUND, -1, rhsWildcard, rhsBound),
-            null);
+                : new Step(TypePath.Step.Kind.WILDCARD_LOWER_BOUND, -1, rhsWildcard, rhsBound));
     frame =
         new Frame(
             frame.targetSteps(),
@@ -363,8 +329,7 @@ final class NullabilityMismatches {
             frame.viewedSource(),
             frame.view(),
             frame.sourceShown(),
-            !frame.swapped(),
-            null);
+            !frame.swapped());
     return saved;
   }
 
@@ -379,21 +344,17 @@ final class NullabilityMismatches {
     Track target = frame.target();
     Track source = frame.source();
     Track view = frame.view();
-    BoundComparison bound = frame.bound();
     mismatches.add(
         new Mismatch(
             swapped ? relation.swapped() : relation,
             frame.targetSteps(),
             targetNode,
             sourceNode,
-            target.state() == Track.State.LOCATED ? target.path() : null,
             target.caret(),
             source.caret(),
             frame.viewedSource(),
             view == null ? null : view.caret(),
             source.caret() != null ? source.node() : frame.sourceShown(),
-            bound == null ? null : bound.sourceWildcard(),
-            bound == null ? null : bound.targetUpperBound(),
             source.hidden()));
   }
 
@@ -411,7 +372,7 @@ final class NullabilityMismatches {
    * Takes one step on each side the visitor names, and returns the frame from before it. A {@code
    * null} step leaves that side where it is.
    */
-  private Frame enter(@Nullable Step lhs, @Nullable Step rhs, @Nullable BoundComparison bound) {
+  private Frame enter(@Nullable Step lhs, @Nullable Step rhs) {
     Frame saved = frame;
     Step targetStep = saved.swapped() ? rhs : lhs;
     Step sourceStep = saved.swapped() ? lhs : rhs;
@@ -433,14 +394,7 @@ final class NullabilityMismatches {
     }
     frame =
         new Frame(
-            targetSteps,
-            target,
-            source,
-            saved.viewedSource(),
-            view,
-            sourceShown,
-            saved.swapped(),
-            bound);
+            targetSteps, target, source, saved.viewedSource(), view, sourceShown, saved.swapped());
     return saved;
   }
 

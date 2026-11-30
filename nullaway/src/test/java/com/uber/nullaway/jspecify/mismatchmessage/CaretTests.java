@@ -1,5 +1,9 @@
 package com.uber.nullaway.jspecify.mismatchmessage;
 
+import com.google.errorprone.CompilationTestHelper;
+import com.uber.nullaway.generics.JSpecifyJavacConfig;
+import java.util.List;
+import java.util.Map;
 import org.junit.Test;
 
 /**
@@ -265,5 +269,103 @@ public class CaretTests extends MismatchMessageTestBase {
           take(f);
         }
         """);
+  }
+
+  // The printed types show a type-use annotation only where its simple name is Nullable, so the
+  // caret columns count no other annotation
+  @Test
+  public void printedTypesShowOnlyAnAnnotationNamedNullable() {
+    CompilationTestHelper helper =
+        makeTestHelperWithArgs(
+            JSpecifyJavacConfig.withJSpecifyModeArgs(
+                List.of(
+                    "-XepOpt:NullAway:OnlyNullMarked=true",
+                    "-XepOpt:NullAway:CustomNullableAnnotations=Test.CanBeNull,p.Nullable")));
+    String withoutAnnotation =
+        """
+        incompatible nullability in type argument for K of Map -> upper bound of wildcard: source has @Nullable Object where target requires Object
+            source: Map<?, String>
+                        ^
+            target: Map<? extends Object, String>
+                                  ^^^^^^
+            note: the unbounded wildcard ? in Map<?, String> has the upper bound of type parameter K of Map, which is @Nullable Object (JLS 5.1.10)
+        """;
+    Map.of(
+            "NULLABLE_WITH_A_VALUE",
+            """
+            incompatible nullability in type argument for K of Map -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                source: Map<?, @Nullable String>
+                            ^
+                target: Map<? extends Object, @Nullable String>
+                                      ^^^^^^
+                note: the unbounded wildcard ? in Map<?, @Nullable String> has the upper bound of type parameter K of Map, which is @Nullable Object (JLS 5.1.10)
+            """,
+            "ANNOTATED_WILDCARD",
+            withoutAnnotation,
+            "NULLABLE_WILDCARD",
+            withoutAnnotation,
+            "TAINTED",
+            withoutAnnotation,
+            "TAINTED_ARRAY_ELEMENT",
+            """
+            incompatible nullability in type argument for K of Map -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                source: Map<?, String []>
+                            ^
+                target: Map<? extends Object, String []>
+                                      ^^^^^^
+                note: the unbounded wildcard ? in Map<?, String []> has the upper bound of type parameter K of Map, which is @Nullable Object (JLS 5.1.10)
+            """,
+            "CUSTOM_NULLABLE",
+            withoutAnnotation)
+        .forEach((key, expected) -> helper.expectErrorMessage(key, messageIs(expected)));
+    helper
+        .addSourceLines(
+            "Test.java",
+            nullMarkedClass(
+                """
+        @java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE_USE)
+        @interface Tainted {}
+        @java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE_USE)
+        @interface CanBeNull {}
+        static void takeCustom(Map<? extends Object, @CanBeNull String> m) {}
+        void customNullable(Map<?, @CanBeNull String> custom) {
+          // BUG: Diagnostic matches: CUSTOM_NULLABLE
+          takeCustom(custom);
+        }
+        static void take(Map<? extends Object, String> m) {}
+        static void takeArrays(Map<? extends Object, @Tainted String[]> m) {}
+        void tainted(Map<?, @Tainted String> tainted) {
+          // BUG: Diagnostic matches: TAINTED
+          take(tainted);
+        }
+        void taintedArrayElement(Map<?, @Tainted String[]> m) {
+          // BUG: Diagnostic matches: TAINTED_ARRAY_ELEMENT
+          takeArrays(m);
+        }
+        static void takeNullableValues(Map<? extends Object, @Nullable String> m) {}
+        void nullableWithAValue(Map<?, @p.Nullable("x") String> m) {
+          // BUG: Diagnostic matches: NULLABLE_WITH_A_VALUE
+          takeNullableValues(m);
+        }
+        void annotatedWildcard(Map<@Tainted ?, String> m) {
+          // BUG: Diagnostic matches: ANNOTATED_WILDCARD
+          take(m);
+        }
+        // BUG: Diagnostic contains: nullness annotations cannot be written directly on a wildcard
+        void nullableWildcard(Map<@Nullable ?, String> m) {
+          // BUG: Diagnostic matches: NULLABLE_WILDCARD
+          take(m);
+        }
+        """))
+        .addSourceLines(
+            "p/Nullable.java",
+            """
+            package p;
+            @java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE_USE)
+            public @interface Nullable {
+              String value();
+            }
+            """)
+        .doTest();
   }
 }

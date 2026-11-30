@@ -334,7 +334,6 @@ public class ViewedSourceTests extends MismatchMessageTestBase {
             target: Base<? extends List<? extends Object>>
                                                   ^^^^^^
             note: the unbounded wildcard ? in Indirect<?> has the upper bound of type parameter X of Indirect, which is @Nullable Object (JLS 5.1.10)
-            possible fix: declare i as Indirect<? extends Object>
         """,
         """
         static class Base<B> {}
