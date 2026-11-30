@@ -14,6 +14,7 @@ import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
 import com.sun.tools.javac.code.Symbol;
+import com.sun.tools.javac.code.Type;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -22,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import javax.lang.model.element.ElementKind;
 import org.jspecify.annotations.Nullable;
 
@@ -47,6 +49,12 @@ final class LocalVariableDeclarations {
    */
   @VisibleForTesting static volatile @Nullable Consumer<CompilationUnitTree> indexListener;
 
+  /**
+   * Receives each value whose acceptance {@link #acceptance} computes rather than reads from its
+   * cache. Tests set it to count the checks; it is {@code null} otherwise.
+   */
+  @VisibleForTesting static volatile @Nullable Consumer<Tree> acceptanceListener;
+
   /** The compilation unit {@link #paths} indexes, or {@code null} before the first lookup. */
   private @Nullable CompilationUnitTree unit;
 
@@ -67,6 +75,13 @@ final class LocalVariableDeclarations {
 
   /** The variables of the enhanced {@code for} loops of the indexed unit. */
   private final Set<Symbol> loopVariables = new HashSet<>();
+
+  /**
+   * Whether the check accepts each value of the indexed unit against a rewritten type, keyed by the
+   * value's tree and the rewritten type's {@code toString()}, which qualifies every name and keeps
+   * every annotation. An unknown result is not kept.
+   */
+  private final IdentityHashMap<Tree, Map<String, Boolean>> acceptances = new IdentityHashMap<>();
 
   /**
    * Returns the path to the declaration of {@code variable} in {@code compilationUnit}, or {@code
@@ -164,6 +179,30 @@ final class LocalVariableDeclarations {
         || symbol.getKind() == ElementKind.RESOURCE_VARIABLE;
   }
 
+  /**
+   * Returns whether the check accepts {@code value}, a value of a local or resource variable of the
+   * indexed unit, against {@code type}, as {@code check} computes it. A definite result is computed
+   * once per value and type, however many diagnostics read the variable; an unknown one, {@code
+   * null}, is computed again, since an inference that has not run yet may run before the next read.
+   */
+  @Nullable Boolean acceptance(Tree value, Type type, Supplier<@Nullable Boolean> check) {
+    Map<String, Boolean> byType = acceptances.computeIfAbsent(value, unused -> new HashMap<>());
+    String key = type.toString();
+    Boolean known = byType.get(key);
+    if (known != null) {
+      return known;
+    }
+    Consumer<Tree> listener = acceptanceListener;
+    if (listener != null) {
+      listener.accept(value);
+    }
+    Boolean computed = check.get();
+    if (computed != null) {
+      byType.put(key, computed);
+    }
+    return computed;
+  }
+
   /** Forgets the indexed compilation unit. */
   void clear() {
     unit = null;
@@ -172,6 +211,7 @@ final class LocalVariableDeclarations {
     sharingTypeTree.clear();
     assignedValues.clear();
     loopVariables.clear();
+    acceptances.clear();
   }
 
   /** Indexes {@code compilationUnit} unless it is the unit indexed last. */
@@ -192,7 +232,7 @@ final class LocalVariableDeclarations {
       @Override
       public @Nullable Void visitVariable(VariableTree variable, @Nullable Void unused) {
         Symbol symbol = ASTHelpers.getSymbol(variable);
-        // the initializer of a resource variable, which is implicitly final, is its only value
+        // a value is the initializer of a local or resource variable, or an assignment to one
         ExpressionTree initializer = variable.getInitializer();
         if (initializer != null && symbol != null && isLocalOrResource(symbol)) {
           recordValue(symbol, initializer);

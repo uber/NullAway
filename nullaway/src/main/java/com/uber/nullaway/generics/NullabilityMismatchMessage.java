@@ -3,6 +3,8 @@ package com.uber.nullaway.generics;
 import static com.uber.nullaway.generics.TypeMetadataBuilder.TYPE_METADATA_BUILDER;
 
 import com.google.common.base.Verify;
+import com.google.common.collect.ImmutableSet;
+import com.google.common.collect.Sets;
 import com.google.errorprone.VisitorState;
 import com.google.errorprone.fixes.SuggestedFix;
 import com.google.errorprone.util.ASTHelpers;
@@ -11,7 +13,6 @@ import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
-import com.sun.tools.javac.code.Attribute;
 import com.sun.tools.javac.code.BoundKind;
 import com.sun.tools.javac.code.Symbol;
 import com.sun.tools.javac.code.Symtab;
@@ -26,6 +27,7 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.function.Function;
+import javax.lang.model.element.ElementKind;
 import javax.lang.model.type.TypeKind;
 import org.jspecify.annotations.Nullable;
 
@@ -131,12 +133,13 @@ import org.jspecify.annotations.Nullable;
  * accepted, so a variable holding one gets no source fix. The elements an enhanced {@code for} loop
  * gives its variable count as accepted, since no generic check compares them with its type. Only
  * the source fix comes with an Error Prone fix that makes the edit, and only where the variable is
- * a local other than a pattern or enhanced {@code for} variable, and its declaration writes its
- * type out before the name and declares no other variable. A run that suggests suppressions asks
- * for the suppression instead. A parameter or a field gets the line without the check or the edit:
- * its type is a contract that callers, overriders, and other assignments rely on, and the check
- * that accepts the rewrite consults none of them. The target fix never gets the edit, since the
- * rewritten variable may be read as a source anywhere in its scope.
+ * a local other than an enhanced {@code for} variable, and its declaration writes its type out
+ * before the name and declares no other variable. A run that suggests suppressions asks for the
+ * suppression instead. A parameter or a field gets the line without the check or the edit: its type
+ * is a contract that callers, overriders, and other assignments rely on, and the check that accepts
+ * the rewrite consults none of them. A variable of any other kind, such as a pattern variable, gets
+ * no source fix, since no check compares its values with a rewritten type. The target fix never
+ * gets the edit, since the rewritten variable may be read as a source anywhere in its scope.
  *
  * <p>The two candidates differ in what they presume. Writing an explicit bound on a wildcard the
  * source declaration already writes is a mechanical fix of that wildcard, so it is offered wherever
@@ -147,11 +150,13 @@ import org.jspecify.annotations.Nullable;
  * an edit to it would be a guess at what that signature is for; taking a {@code @Nullable} away
  * would be a guess of the same kind about a contract the author stated on purpose.
  *
- * <p>A fix also has to survive printing. The printer shows an annotation named {@code Nullable} and
- * drops every other type-use annotation, a custom nullable annotation of another name included, and
- * it writes the dimensions of a nested array in the reverse of the order a declaration gives them,
- * so a type carrying another annotation, or an annotation on a dimension of a nested array, is not
- * offered.
+ * <p>A fix also has to survive printing. The printer shows an annotation named {@code Nullable}
+ * without its element values, shows none on a wildcard, and drops every other type-use annotation,
+ * a custom nullable annotation of another name included. It also writes the dimensions of a nested
+ * array in the reverse of the order a declaration gives them. So a fix is not offered where the
+ * declared type it replaces or the type it declares carries an annotation the printer would drop or
+ * change, such as {@code @Nullable("reason")}, an annotated wildcard, or an annotation on a
+ * dimension of a nested array.
  */
 final class NullabilityMismatchMessage {
 
@@ -284,8 +289,12 @@ final class NullabilityMismatchMessage {
               mismatches.size() - listed.size() == 1 ? "" : "s"));
     }
     Symbol.VarSymbol sourceVariable = sourceVariable(sourceExpression, sourceType);
+    // the declared type is checked as well as the rewritten one, since a rewrite builds new nodes
+    // and drops an annotation the declaration writes on the node it replaces
     Type rewrittenSourceType =
-        sourceVariable == null ? null : sourceTypeFix(targetType, sourceType, mismatches);
+        (sourceVariable == null || !isDeclarable(sourceVariable.type))
+            ? null
+            : sourceTypeFix(targetType, sourceType, mismatches);
     TreePath sourceDeclaration = null;
     // the type of a parameter or a field is a contract that callers, overriders, and other
     // assignments rely on, and the check that accepts the rewrite consults none of them
@@ -305,7 +314,9 @@ final class NullabilityMismatchMessage {
     Symbol.VarSymbol targetVariable =
         targetTypeDeclaration == null ? null : ASTHelpers.getSymbol(targetTypeDeclaration);
     Type rewrittenTargetType =
-        targetVariable == null ? null : targetTypeFix(targetType, sourceType, mismatches);
+        (targetVariable == null || !isDeclarable(targetVariable.type))
+            ? null
+            : targetTypeFix(targetType, sourceType, mismatches);
     List<SuggestedFix> fixes = new ArrayList<>();
     if (sourceVariable != null && rewrittenSourceType != null) {
       message.append(separator);
@@ -321,7 +332,9 @@ final class NullabilityMismatchMessage {
             .append("\n  possible fix: ")
             .append(declaration(sourceVariable, rewrittenSourceType));
       }
-      // no check compares the loop's elements with the rewritten type, so no edit is shown to hold
+      // a loop variable's line is offered because no check compares the loop's elements with
+      // its type, so no error can move to them; an edit would rest on that missing check rather
+      // than on a check that passed, so none is attached
       if (sourceDeclaration != null
           && !checks.localVariableDeclarations().isLoopVariable(sourceVariable)) {
         addSourceFixEdit(fixes, sourceDeclaration, rewrittenSourceType);
@@ -354,7 +367,14 @@ final class NullabilityMismatchMessage {
   private boolean valuesAccept(Symbol.VarSymbol variable, Type type) {
     for (TreePath value :
         checks.localVariableDeclarations().assignedValues(variable, state.getPath())) {
-      if (!Boolean.TRUE.equals(checks.acceptsValueOfLocal(type, value, state.withPath(value)))) {
+      Boolean accepted =
+          checks
+              .localVariableDeclarations()
+              .acceptance(
+                  value.getLeaf(),
+                  type,
+                  () -> checks.acceptsValueOfLocal(type, value, state.withPath(value)));
+      if (!Boolean.TRUE.equals(accepted)) {
         return false;
       }
     }
@@ -406,15 +426,30 @@ final class NullabilityMismatchMessage {
   }
 
   /**
-   * Returns the variable {@code sourceExpression} reads, where it is declared in the compilation
-   * unit being analyzed with the very type {@code sourceType}, so that a rewrite of that type is a
-   * rewrite of the declaration; {@code null} otherwise.
+   * The kinds of variable that can get a source fix. A local or resource variable gets it where its
+   * values are shown to accept the rewrite, and a parameter or a field gets it unchecked. Any other
+   * kind, such as a pattern variable or a catch parameter, has values no check compares with a
+   * rewritten type, so it gets none.
+   */
+  private static final ImmutableSet<ElementKind> FIXABLE_SOURCE_KINDS =
+      Sets.immutableEnumSet(
+          ElementKind.LOCAL_VARIABLE,
+          ElementKind.RESOURCE_VARIABLE,
+          ElementKind.PARAMETER,
+          ElementKind.FIELD);
+
+  /**
+   * Returns the variable {@code sourceExpression} reads, where it is of a kind in {@link
+   * #FIXABLE_SOURCE_KINDS} and is declared in the compilation unit being analyzed with the very
+   * type {@code sourceType}, so that a rewrite of that type is a rewrite of the declaration; {@code
+   * null} otherwise.
    */
   private Symbol.@Nullable VarSymbol sourceVariable(
       @Nullable ExpressionTree sourceExpression, Type sourceType) {
     if (sourceExpression == null
         || !(ASTHelpers.getSymbol(ASTHelpers.stripParentheses(sourceExpression))
-            instanceof Symbol.VarSymbol variable)) {
+            instanceof Symbol.VarSymbol variable)
+        || !FIXABLE_SOURCE_KINDS.contains(variable.getKind())) {
       return null;
     }
     // a member read through a parameterized receiver has a type the declaration does not state,
@@ -969,7 +1004,8 @@ final class NullabilityMismatchMessage {
   /**
    * Returns {@code target} with {@code @Nullable} added where {@code source} carries it, or {@code
    * null} where {@code source} is not {@code @Nullable}, {@code target} already is, or the
-   * annotation to copy cannot be found.
+   * annotation to copy cannot be found or is not one the printer {@linkplain
+   * GenericTypePrettyPrintingVisitor#reproduces reproduces}.
    *
    * <p>The fix only ever widens what the target accepts. Taking a {@code @Nullable} away, which is
    * what the other direction would need, changes a contract the author stated on purpose, and no
@@ -982,6 +1018,8 @@ final class NullabilityMismatchMessage {
     return source.getAnnotationMirrors().stream()
         .filter(annotation -> Nullness.isNullableAnnotation(annotation.type.toString(), config))
         .findFirst()
+        // the copy keeps only the annotation's type, so one with element values is not copied
+        .filter(GenericTypePrettyPrintingVisitor::reproduces)
         .map(annotation -> TypeSubstitutionUtils.typeWithAnnot(target, annotation.type))
         .orElse(null);
   }
@@ -1107,8 +1145,10 @@ final class NullabilityMismatchMessage {
    * says what the reader gets.
    *
    * <p>This mirrors {@link GenericTypePrettyPrintingVisitor}, which prints the annotation {@link
-   * GenericTypePrettyPrintingVisitor#printedAnnotation} returns and drops every other type-use
-   * annotation, prints the enclosing type only where {@link
+   * GenericTypePrettyPrintingVisitor#printedAnnotation} returns without its element values, prints
+   * no annotation on a wildcard, and drops every other type-use annotation, so a type is declarable
+   * only where {@link GenericTypePrettyPrintingVisitor#printsEveryAnnotation} holds at each node.
+   * It prints the enclosing type only where {@link
    * GenericTypePrettyPrintingVisitor#printsEnclosingType} holds, and has four arms whose output no
    * declaration may hold or that denotes nothing: a captured wildcard prints as {@code capture of
    * ?}, an intersection as {@code A & B}, an anonymous class under its binary name, and a type that
@@ -1125,7 +1165,9 @@ final class NullabilityMismatchMessage {
       new Types.DefaultTypeVisitor<>() {
         @Override
         public Boolean visitClassType(Type.ClassType t, @Nullable Void unused) {
-          if (t.isIntersection() || t.tsym.isAnonymous() || !printsEveryAnnotation(t)) {
+          if (t.isIntersection()
+              || t.tsym.isAnonymous()
+              || !GenericTypePrettyPrintingVisitor.printsEveryAnnotation(t)) {
             return false;
           }
           for (Type typeArgument : t.getTypeArguments()) {
@@ -1139,7 +1181,7 @@ final class NullabilityMismatchMessage {
 
         @Override
         public Boolean visitWildcardType(Type.WildcardType t, @Nullable Void unused) {
-          return printsEveryAnnotation(t)
+          return GenericTypePrettyPrintingVisitor.printsEveryAnnotation(t)
               && (t.kind == BoundKind.UNBOUND || t.type.accept(this, null));
         }
 
@@ -1150,7 +1192,8 @@ final class NullabilityMismatchMessage {
           if (t.elemtype instanceof Type.ArrayType && hasAnnotatedDimension(t)) {
             return false;
           }
-          return printsEveryAnnotation(t) && t.elemtype.accept(this, null);
+          return GenericTypePrettyPrintingVisitor.printsEveryAnnotation(t)
+              && t.elemtype.accept(this, null);
         }
 
         @Override
@@ -1165,7 +1208,7 @@ final class NullabilityMismatchMessage {
 
         @Override
         public Boolean visitType(Type t, @Nullable Void unused) {
-          return printsEveryAnnotation(t);
+          return GenericTypePrettyPrintingVisitor.printsEveryAnnotation(t);
         }
       };
 
@@ -1177,18 +1220,6 @@ final class NullabilityMismatchMessage {
       }
     }
     return false;
-  }
-
-  /**
-   * Returns whether every type-use annotation on {@code type} itself is the one the printer prints,
-   * so that a custom nullable annotation of another name withholds the fix rather than being
-   * dropped from it.
-   */
-  private static boolean printsEveryAnnotation(Type type) {
-    List<Attribute.TypeCompound> annotations = type.getAnnotationMirrors();
-    return annotations.isEmpty()
-        || (annotations.size() == 1
-            && GenericTypePrettyPrintingVisitor.printedAnnotation(type) != null);
   }
 
   /** Returns the named class declaring {@code typeVariable}, or {@code null} if there is none. */

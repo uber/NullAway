@@ -144,6 +144,29 @@ final class GenericTypePrettyPrintingVisitor
   }
 
   /**
+   * Returns whether the printer prints {@code compound} as it is written: its simple name is {@code
+   * Nullable}, and it has no element values, which the printer never writes. So {@code @Nullable}
+   * is reproduced and {@code @Nullable("reason")} is not.
+   */
+  static boolean reproduces(Attribute.TypeCompound compound) {
+    return compound.type.tsym.getSimpleName().contentEquals("Nullable")
+        && compound.values.isEmpty();
+  }
+
+  /**
+   * Returns whether the printer prints every type-use annotation on {@code type} itself as it is
+   * written, which holds where there is none, or one that {@link #reproduces}. A wildcard's own
+   * annotations are never printed, so a wildcard holds this only where it has none.
+   */
+  static boolean printsEveryAnnotation(Type type) {
+    List<Attribute.TypeCompound> annotations = type.getAnnotationMirrors();
+    return annotations.isEmpty()
+        || (!(type instanceof Type.WildcardType)
+            && annotations.size() == 1
+            && reproduces(annotations.get(0)));
+  }
+
+  /**
    * Returns whether the printer prints the enclosing type of {@code t} before its name, as in
    * {@code Outer<String>.Inner}. It does for a member class with an enclosing instance, as javac's
    * {@code ClassType.toString} does. A local class has no name qualified by its enclosing type, so

@@ -293,7 +293,41 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
             JSpecifyJavacConfig.withJSpecifyModeArgs(
                 List.of(
                     "-XepOpt:NullAway:OnlyNullMarked=true",
-                    "-XepOpt:NullAway:CustomNullableAnnotations=Test.CanBeNull")));
+                    "-XepOpt:NullAway:CustomNullableAnnotations=Test.CanBeNull,p.Nullable")));
+    Map.of(
+            "NULLABLE_WITH_A_VALUE",
+            """
+            incompatible nullability in type argument for V of Map: source has @Nullable String where target requires String
+                source: Map<String, @Nullable String>
+                                    ^^^^^^^^^^^^^^^^
+                target: Map<String, String>
+                                    ^^^^^^
+            """,
+            "TAINTED_REPLACED_NODE",
+            """
+            incompatible nullability in type argument for V of Map: source has @Nullable String where target requires String
+                source: Map<String, @Nullable String>
+                                    ^^^^^^^^^^^^^^^^
+                target: Map<String, String>
+                                    ^^^^^^
+            """,
+            "TAINTED_ROOT",
+            """
+            incompatible nullability in type argument for V of Map: source has @Nullable String where target requires String
+                source: Map<String, @Nullable String>
+                                    ^^^^^^^^^^^^^^^^
+                target: Map<String, String>
+                                    ^^^^^^
+            """,
+            "ANNOTATED_WILDCARD",
+            """
+            incompatible nullability in type argument for V of Map: source has @Nullable String where target requires String
+                source: Map<? extends String, @Nullable String>
+                                              ^^^^^^^^^^^^^^^^
+                target: Map<? extends String, String>
+                                              ^^^^^^
+            """)
+        .forEach((key, expected) -> helper.expectErrorMessage(key, messageIs(expected)));
     Map.of(
             "PLAIN",
             """
@@ -401,7 +435,36 @@ public class TargetTypeFixTests extends MismatchMessageTestBase {
           Map<String, String> d = m;
           d.hashCode();
         }
+        void nullableWithAValue(Map<String, @p.Nullable("x") String> m) {
+          // BUG: Diagnostic matches: NULLABLE_WITH_A_VALUE
+          Map<String, String> d = m;
+          d.hashCode();
+        }
+        void taintedReplacedNode(Map<String, @Nullable String> m) {
+          // BUG: Diagnostic matches: TAINTED_REPLACED_NODE
+          Map<String, @Tainted String> d = m;
+          d.hashCode();
+        }
+        void taintedRoot(Map<String, @Nullable String> m) {
+          // BUG: Diagnostic matches: TAINTED_ROOT
+          @Tainted Map<String, String> d = m;
+          d.hashCode();
+        }
+        void annotatedWildcard(Map<? extends String, @Nullable String> m) {
+          // BUG: Diagnostic matches: ANNOTATED_WILDCARD
+          Map<@Tainted ? extends String, String> d = m;
+          d.hashCode();
+        }
         """))
+        .addSourceLines(
+            "p/Nullable.java",
+            """
+            package p;
+            @java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE_USE)
+            public @interface Nullable {
+              String value();
+            }
+            """)
         .doTest();
   }
 }

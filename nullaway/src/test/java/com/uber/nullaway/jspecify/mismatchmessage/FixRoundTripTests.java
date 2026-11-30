@@ -388,6 +388,31 @@ public class FixRoundTripTests {
   }
 
   @Test
+  public void sourceFixWithANullableAnnotationThatHasAValue() {
+    assertRoundTrip(
+        """
+        static void take(Map<? extends Object, @Nullable String> m) {}
+        void test() {
+          Map<?, @p.Nullable("x") String> m = new HashMap<String, @p.Nullable("x") String>();
+          take(m);
+        }
+        """,
+        NULLABLE_WITH_A_VALUE);
+  }
+
+  @Test
+  public void targetFixCopyingANullableAnnotationThatHasAValue() {
+    assertRoundTrip(
+        """
+        void test(Map<String, @p.Nullable("x") String> m) {
+          Map<String, String> d = m;
+          d.hashCode();
+        }
+        """,
+        NULLABLE_WITH_A_VALUE);
+  }
+
+  @Test
   public void sourceFixOfAParameter() {
     assertRoundTrip(
         """
@@ -409,6 +434,27 @@ public class FixRoundTripTests {
         }
         """);
   }
+
+  /**
+   * A type-use nullable annotation named {@code Nullable} with a required element, {@code
+   * p.Nullable}, and the flag that names it.
+   */
+  private static final Extra NULLABLE_WITH_A_VALUE =
+      new Extra(
+          Map.of(
+              "p/Nullable.java",
+              """
+              package p;
+              import java.lang.annotation.ElementType;
+              import java.lang.annotation.Target;
+              @Target(ElementType.TYPE_USE)
+              public @interface Nullable {
+                String value();
+              }
+              """),
+          "",
+          List.of("-XepOpt:NullAway:CustomNullableAnnotations=p.Nullable"),
+          Set.of("Nullable"));
 
   /** A custom type-use nullable annotation, {@code p.CanBeNull}, and the flag that names it. */
   private static final Extra CAN_BE_NULL =

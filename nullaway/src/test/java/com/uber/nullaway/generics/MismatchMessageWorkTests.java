@@ -13,7 +13,8 @@ import org.junit.Test;
 /**
  * Building a generic nullability mismatch message walks the compilation unit to find the local
  * variable a fix rewrites. The walk happens at most once per unit, and not at all for a mismatch
- * whose error is suppressed.
+ * whose error is suppressed. Whether the check accepts a value of that local against the rewritten
+ * type is computed once per value and type, however many diagnostics read the local.
  */
 public class MismatchMessageWorkTests {
 
@@ -49,6 +50,64 @@ public class MismatchMessageWorkTests {
     assertWithMessage("compilation units walked for local declarations")
         .that(walks)
         .containsExactly("Test.java");
+  }
+
+  @Test
+  public void eachValueOfALocalIsCheckedOnceForEveryDiagnosticThatReadsIt() {
+    List<String> checks = Collections.synchronizedList(new ArrayList<>());
+    LocalVariableDeclarations.acceptanceListener = value -> checks.add(value.toString());
+    try {
+      compile(
+          """
+          import java.util.ArrayList;
+          import java.util.Collection;
+          import java.util.LinkedList;
+          import java.util.List;
+          import org.jspecify.annotations.NullMarked;
+          @NullMarked
+          class Test {
+            static void take(Collection<? extends Object> c) {}
+            void everyValueAccepts() {
+              List<?> l = new ArrayList<String>();
+              l = new ArrayList<Integer>();
+              l = new LinkedList<String>();
+              // BUG: Diagnostic contains: possible fix: declare l as List<? extends Object>
+              take(l);
+              // BUG: Diagnostic contains: possible fix: declare l as List<? extends Object>
+              take(l);
+              // BUG: Diagnostic contains: possible fix: declare l as List<? extends Object>
+              take(l);
+            }
+            void oneValueIsUnknown() {
+              List<?> l = new ArrayList<Long>();
+              l = new LinkedList<Long>();
+              // BUG: Diagnostic contains: incompatible nullability
+              take(l);
+              // BUG: Diagnostic contains: incompatible nullability
+              take(l);
+              // BUG: Diagnostic contains: incompatible nullability
+              take(l);
+              l = List.of("b");
+            }
+          }
+          """);
+    } finally {
+      LocalVariableDeclarations.acceptanceListener = null;
+    }
+    assertWithMessage(
+            "values whose acceptance was computed rather than read from the cache; a definite"
+                + " result is kept, and the unknown one, a call whose inference runs only after"
+                + " the reads, is computed for each read")
+        .that(checks)
+        .containsExactly(
+            "new ArrayList<String>()",
+            "new ArrayList<Integer>()",
+            "new LinkedList<String>()",
+            "new ArrayList<Long>()",
+            "new LinkedList<Long>()",
+            "List.of(\"b\")",
+            "List.of(\"b\")",
+            "List.of(\"b\")");
   }
 
   @Test
@@ -132,17 +191,25 @@ public class MismatchMessageWorkTests {
           walks.add(path.substring(path.lastIndexOf('/') + 1));
         };
     try {
-      CompilationTestHelper.newInstance(NullAway.class, getClass())
-          .setArgs(
-              JSpecifyJavacConfig.withJSpecifyModeArgs(
-                  Stream.concat(
-                          Stream.of("-XepOpt:NullAway:OnlyNullMarked=true"), Stream.of(extraArgs))
-                      .toList()))
-          .addSourceLines("Test.java", source)
-          .doTest();
+      compile(source, extraArgs);
     } finally {
       LocalVariableDeclarations.indexListener = null;
     }
     return walks;
+  }
+
+  /**
+   * Compiles {@code source} as {@code Test.java} in JSpecify mode with {@code extraArgs}, expecting
+   * the diagnostics its {@code // BUG: Diagnostic contains:} comments mark and no others.
+   */
+  private void compile(String source, String... extraArgs) {
+    CompilationTestHelper.newInstance(NullAway.class, getClass())
+        .setArgs(
+            JSpecifyJavacConfig.withJSpecifyModeArgs(
+                Stream.concat(
+                        Stream.of("-XepOpt:NullAway:OnlyNullMarked=true"), Stream.of(extraArgs))
+                    .toList()))
+        .addSourceLines("Test.java", source)
+        .doTest();
   }
 }

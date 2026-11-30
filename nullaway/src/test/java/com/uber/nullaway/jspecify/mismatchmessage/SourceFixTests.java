@@ -357,14 +357,92 @@ public class SourceFixTests extends MismatchMessageTestBase {
   // The printer drops @Tainted and the custom nullable @CanBeNull from the printed types, so
   // TAINTED and CUSTOM_NULLABLE differ from PLAIN only by the missing fix line.
   @Test
+  public void aPatternVariableGetsNoSourceFix() {
+    assertMessages(
+        Map.of(
+            "NO_FIX",
+            """
+            incompatible nullability in type argument for E of Collection -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                source: List<?>
+                             ^
+                target: Collection<? extends Object>
+                                             ^^^^^^
+                note: the unbounded wildcard ? in List<?> has the upper bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
+            """,
+            "TARGET_FIX_ONLY",
+            """
+            incompatible nullability in type argument for E of Collection -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                source: List<?>
+                             ^
+                target: Collection<? extends Object>
+                                             ^^^^^^
+                note: the unbounded wildcard ? in List<?> has the upper bound of type parameter E of List, which is @Nullable Object (JLS 5.1.10)
+                possible fix: declare c as Collection<? extends @Nullable Object>
+            """),
+        """
+        static void take(Collection<? extends Object> c) {}
+        static List<?> make() {
+          throw new RuntimeException();
+        }
+        void pattern(Object o) {
+          if (o instanceof List<?> l) {
+            // BUG: Diagnostic matches: NO_FIX
+            take(l);
+          }
+        }
+        void reassignedPattern(Object o) {
+          if (o instanceof List<?> l) {
+            l = make();
+            // BUG: Diagnostic matches: NO_FIX
+            take(l);
+          }
+        }
+        void patternWithATargetFix(Object o) {
+          if (o instanceof List<?> l) {
+            // BUG: Diagnostic matches: TARGET_FIX_ONLY
+            Collection<? extends Object> c = l;
+            c.hashCode();
+          }
+        }
+        """);
+  }
+
+  @Test
   public void theFixIsWithheldWhereItsPrintedFormWouldDropAnAnnotation() {
     CompilationTestHelper helper =
         makeTestHelperWithArgs(
             JSpecifyJavacConfig.withJSpecifyModeArgs(
                 List.of(
                     "-XepOpt:NullAway:OnlyNullMarked=true",
-                    "-XepOpt:NullAway:CustomNullableAnnotations=Test.CanBeNull")));
+                    "-XepOpt:NullAway:CustomNullableAnnotations=Test.CanBeNull,p.Nullable")));
     Map.of(
+            "NULLABLE_WITH_A_VALUE",
+            """
+            incompatible nullability in type argument for K of Map -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                source: Map<?, @Nullable String>
+                            ^
+                target: Map<? extends Object, @Nullable String>
+                                      ^^^^^^
+                note: the unbounded wildcard ? in Map<?, @Nullable String> has the upper bound of type parameter K of Map, which is @Nullable Object (JLS 5.1.10)
+            """,
+            "ANNOTATED_WILDCARD",
+            """
+            incompatible nullability in type argument for K of Map -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                source: Map<?, String>
+                            ^
+                target: Map<? extends Object, String>
+                                      ^^^^^^
+                note: the unbounded wildcard ? in Map<?, String> has the upper bound of type parameter K of Map, which is @Nullable Object (JLS 5.1.10)
+            """,
+            "NULLABLE_WILDCARD",
+            """
+            incompatible nullability in type argument for K of Map -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                source: Map<?, String>
+                            ^
+                target: Map<? extends Object, String>
+                                      ^^^^^^
+                note: the unbounded wildcard ? in Map<?, String> has the upper bound of type parameter K of Map, which is @Nullable Object (JLS 5.1.10)
+            """,
             "PLAIN",
             """
             incompatible nullability in type argument for K of Map -> upper bound of wildcard: source has @Nullable Object where target requires Object
@@ -431,7 +509,30 @@ public class SourceFixTests extends MismatchMessageTestBase {
           // BUG: Diagnostic matches: TAINTED_ARRAY_ELEMENT
           takeArrays(m);
         }
+        static void takeNullableValues(Map<? extends Object, @Nullable String> m) {}
+        void nullableWithAValue(Map<?, @p.Nullable("x") String> m) {
+          // BUG: Diagnostic matches: NULLABLE_WITH_A_VALUE
+          takeNullableValues(m);
+        }
+        void annotatedWildcard(Map<@Tainted ?, String> m) {
+          // BUG: Diagnostic matches: ANNOTATED_WILDCARD
+          take(m);
+        }
+        // BUG: Diagnostic contains: nullness annotations cannot be written directly on a wildcard
+        void nullableWildcard(Map<@Nullable ?, String> m) {
+          // BUG: Diagnostic matches: NULLABLE_WILDCARD
+          take(m);
+        }
         """))
+        .addSourceLines(
+            "p/Nullable.java",
+            """
+            package p;
+            @java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE_USE)
+            public @interface Nullable {
+              String value();
+            }
+            """)
         .doTest();
   }
 
