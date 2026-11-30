@@ -446,6 +446,42 @@ public class CaretTests extends MismatchMessageTestBase {
                    target: String
                    note: the unbounded wildcard ? in TwoAndTwo<..., ?> has the upper bound of type parameter B of TwoAndTwo, which is Two<@Nullable String, @Nullable String> (JLS 5.1.10)
             """,
+            "COLLIDING_ABOVE_A_DEEPER_CARET",
+            """
+            incompatible nullability in type argument for A of Triple -> upper bound of wildcard -> type argument for A of Three and 4 other differing positions: source has @Nullable String where target requires String
+                source: ThreeThenSame<?, @Nullable List<@Nullable String>>
+                                      ^  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                      1,2,3
+                                         4
+                                                        ^^^^^^^^^^^^^^^^
+                                                        5
+                target: Triple<? extends Three<String, String, String>, ? extends List<@Nullable String>, ? extends @Nullable List<String>>
+                                               ^^^^^^  ^^^^^^  ^^^^^^             ^^^^^^^^^^^^^^^^^^^^^^                           ^^^^^^
+                                               1       2       3                  4                                                5
+             \s
+                1. path: type argument for A of Triple -> upper bound of wildcard -> type argument for A of Three
+                   source: @Nullable String
+                   target: String
+                   note: the unbounded wildcard ? in ThreeThenSame<?, ...> has the upper bound of type parameter X of ThreeThenSame, which is Three<@Nullable String, @Nullable String, @Nullable String> (JLS 5.1.10)
+             \s
+                2. path: type argument for A of Triple -> upper bound of wildcard -> type argument for B of Three
+                   source: @Nullable String
+                   target: String
+                   note: the unbounded wildcard ? in ThreeThenSame<?, ...> has the upper bound of type parameter X of ThreeThenSame, which is Three<@Nullable String, @Nullable String, @Nullable String> (JLS 5.1.10)
+             \s
+                3. path: type argument for A of Triple -> upper bound of wildcard -> type argument for C of Three
+                   source: @Nullable String
+                   target: String
+                   note: the unbounded wildcard ? in ThreeThenSame<?, ...> has the upper bound of type parameter X of ThreeThenSame, which is Three<@Nullable String, @Nullable String, @Nullable String> (JLS 5.1.10)
+             \s
+                4. path: type argument for B of Triple -> upper bound of wildcard
+                   source: @Nullable List<@Nullable String>
+                   target: List<@Nullable String>
+             \s
+                5. path: type argument for C of Triple -> upper bound of wildcard -> type argument for E of List
+                   source: @Nullable String
+                   target: String
+            """,
             "FITTING",
             """
             incompatible nullability in type argument for A of OneAndTwo -> upper bound of wildcard -> type argument for A of Two and 2 other differing positions: source has @Nullable String where target requires String
@@ -489,6 +525,13 @@ public class CaretTests extends MismatchMessageTestBase {
         void collidingInsideAMarkedNode(Same<@Nullable TwoAndTwo<?, ?>> s) {
           // BUG: Diagnostic matches: COLLIDING_INSIDE_A_MARKED_NODE
           takePair(s);
+        }
+        interface Triple<A extends Three<@Nullable String, @Nullable String, @Nullable String>, B extends @Nullable Object, C extends @Nullable Object> {}
+        interface ThreeThenSame<X extends Three<@Nullable String, @Nullable String, @Nullable String>, T extends @Nullable Object> extends Triple<X, T, T> {}
+        static void takeTriple(Triple<? extends Three<String, String, String>, ? extends List<@Nullable String>, ? extends @Nullable List<String>> t) {}
+        void collidingAboveADeeperCaret(ThreeThenSame<?, @Nullable List<@Nullable String>> t) {
+          // BUG: Diagnostic matches: COLLIDING_ABOVE_A_DEEPER_CARET
+          takeTriple(t);
         }
         void fitting(OneAndTwo<?, ?> o) {
           // BUG: Diagnostic matches: FITTING
