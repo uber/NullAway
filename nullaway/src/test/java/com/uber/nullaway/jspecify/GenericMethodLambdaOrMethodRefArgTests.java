@@ -846,7 +846,7 @@ public class GenericMethodLambdaOrMethodRefArgTests extends NullAwayTestsBase {
 
               static void implicitParameterNonNull(Box<Box<String>> nested) {
                 var flat = nested.flatMap(box -> box);
-                // BUG: Diagnostic contains: incompatible nullability in type argument for T of Box: a non-wildcard type argument must have the same nullness in source and target; source has String where target requires @Nullable String
+                // BUG: Diagnostic contains: incompatible nullability in type argument for T of Box: a non-wildcard type argument must have the same nullability in source and target; source has String where target requires @Nullable String
                 acceptsNullable(flat);
               }
 
@@ -1952,7 +1952,7 @@ public class GenericMethodLambdaOrMethodRefArgTests extends NullAwayTestsBase {
                 receiver(makeCancelable(this::target));
               }
               void testPositive() {
-                // BUG: Diagnostic contains: incompatible nullability in type argument for T of Callback: a non-wildcard type argument must have the same nullness in source and target; source has Object where target requires @Nullable Object
+                // BUG: Diagnostic contains: incompatible nullability in type argument for T of Callback: a non-wildcard type argument must have the same nullability in source and target; source has Object where target requires @Nullable Object
                 receiver(makeCancelable(this::targetNonNullParam));
               }
             }

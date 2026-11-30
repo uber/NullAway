@@ -1479,7 +1479,7 @@ public class WildcardTests extends NullAwayTestsBase {
               }
               // We report an error here since we do not infer Foo<@Nullable Void> as the type of the Foo.of call;
               // javac itself has a similar inference limitation, see https://godbolt.org/z/Y875ahYMx
-              // BUG: Diagnostic contains: incompatible nullability in type argument for T of Foo: a non-wildcard type argument must have the same nullness in source and target; source has Void where target requires @Nullable Void
+              // BUG: Diagnostic contains: incompatible nullability in type argument for T of Foo: a non-wildcard type argument must have the same nullability in source and target; source has Void where target requires @Nullable Void
               static final Foo<@Nullable Void> FOO = Foo.of(new Foo<@Nullable Void>()).or(new Foo<@Nullable Void>());
 
               // This works due to the explicit type argument
@@ -1556,7 +1556,7 @@ public class WildcardTests extends NullAwayTestsBase {
                 return box;
               }
               void test(Box<? super Nested<String>> box) {
-                // BUG: Diagnostic contains: incompatible nullability in type argument for T of Box -> lower bound of wildcard -> type argument for T of Nested: a non-wildcard type argument must have the same nullness in source and target; source has String where target requires @Nullable String
+                // BUG: Diagnostic contains: incompatible nullability in type argument for T of Box -> lower bound of wildcard -> type argument for T of Nested: a non-wildcard type argument must have the same nullability in source and target; source has String where target requires @Nullable String
                 Box<? super Nested<@Nullable String>> bad = identity(box);
               }
             }

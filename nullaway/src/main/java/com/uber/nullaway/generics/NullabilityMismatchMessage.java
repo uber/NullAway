@@ -63,7 +63,7 @@ import org.jspecify.annotations.Nullable;
  * has to match, so {@code String} fails against {@code @Nullable String} as surely as the reverse.
  * That direction is the one a reader can misread as a false subtype claim, since every {@code
  * String} is a {@code @Nullable String}, so there the line says first that a non-wildcard type
- * argument must have the same nullness in source and target. Where the target bounds a {@code ?
+ * argument must have the same nullability in source and target. Where the target bounds a {@code ?
  * super} wildcard, the target side reads {@code a supertype of} that bound.
  *
  * <h2>The caret</h2>
@@ -119,7 +119,11 @@ final class NullabilityMismatchMessage {
     this.state = state;
   }
 
-  /** How many mismatches a message lists before it says only how many more there are. */
+  /**
+   * How many mismatches a message lists before it says only how many more there are. Each listed
+   * mismatch is a marked path, so it is at most {@link
+   * GenericTypePrettyPrintingVisitor#MAX_MARKED_PATHS}.
+   */
   private static final int MAX_LISTED_MISMATCHES = 5;
 
   /**
@@ -243,7 +247,7 @@ final class NullabilityMismatchMessage {
                 first.path().describe(), others, others == 1 ? "" : "s");
     String exactly =
         mustMatchExactly(first)
-            ? "a non-wildcard type argument must have the same nullness in source and target; "
+            ? "a non-wildcard type argument must have the same nullability in source and target; "
             : "";
     return String.format(
         "incompatible nullability in %s: %ssource has %s where target requires %s",
@@ -256,8 +260,8 @@ final class NullabilityMismatchMessage {
   /**
    * Whether {@code mismatch} is a non-null type argument where the target has a {@code @Nullable}
    * one, which reads as a false subtype claim, since every {@code String} is a {@code @Nullable
-   * String}; what fails there is that a non-wildcard type argument must have the same nullness in
-   * source and target.
+   * String}; what fails there is that a non-wildcard type argument must have the same nullability
+   * in source and target.
    */
   private boolean mustMatchExactly(NullabilityMismatches.Mismatch mismatch) {
     return mismatch.relation() == NullabilityMismatches.Relation.SAME
@@ -466,7 +470,7 @@ final class NullabilityMismatchMessage {
       detail.append(targetRequirement(mismatch));
       if (mustMatchExactly(mismatch)) {
         detail.append(
-            " (a non-wildcard type argument must have the same nullness in source and target)");
+            " (a non-wildcard type argument must have the same nullability in source and target)");
       }
     }
     String note = boundOriginNote(mismatch, sourceType, printedView);
@@ -479,8 +483,9 @@ final class NullabilityMismatchMessage {
   /**
    * Says what upper bound the source wildcard has and, where the message prints the type parameter
    * it comes from, names that parameter; returns {@code null} where the printed node is not a
-   * wildcard, its bound is written out, or the bound the note would state disagrees with the
-   * nullness the check found.
+   * wildcard, its bound is written out, the bound the note would state disagrees with the nullness
+   * the check found, or the bound cannot be printed without a captured type or a type parameter of
+   * a class the note does not name.
    *
    * <p>A wildcard with no explicit upper bound and a captured one both take a bound the printed
    * type does not state, and a reader who is not told what it is reads the two bounds as a
@@ -792,13 +797,8 @@ final class NullabilityMismatchMessage {
                     : GenericsUtils.asWildcard(node) != null
                         ? GenericsUtils.effectiveWildcardUpperBound(node, state, config, handler)
                         : null;
-            case WILDCARD_LOWER_BOUND -> {
-              Type.WildcardType wildcard = GenericsUtils.asWildcard(node);
-              yield wildcard != null && wildcard.kind == BoundKind.SUPER ? wildcard.type : null;
-            }
-            case ARRAY_ELEMENT -> node instanceof Type.ArrayType array ? array.elemtype : null;
-            case ENCLOSING_TYPE ->
-                node instanceof Type.ClassType classType ? classType.getEnclosingType() : null;
+            case WILDCARD_LOWER_BOUND, ARRAY_ELEMENT, ENCLOSING_TYPE ->
+                TypePath.childAt(node, step.kind(), step.index());
           };
       if (node == null) {
         return false;
@@ -819,10 +819,7 @@ final class NullabilityMismatchMessage {
         && !node.tsym.equals(stepClass)) {
       viewed = TypeSubstitutionUtils.asSuper(state.getTypes(), node, stepClass, config);
     }
-    return viewed instanceof Type.ClassType classType
-            && step.index() < classType.getTypeArguments().size()
-        ? classType.getTypeArguments().get(step.index())
-        : null;
+    return viewed == null ? null : TypePath.childAt(viewed, step.kind(), step.index());
   }
 
   /**
@@ -832,19 +829,7 @@ final class NullabilityMismatchMessage {
   private static @Nullable Type nodeAt(Type root, List<TypePath.Step> steps) {
     Type node = root;
     for (TypePath.Step step : steps) {
-      node =
-          switch (step.kind()) {
-            case TYPE_ARGUMENT ->
-                node instanceof Type.ClassType classType
-                        && step.index() < classType.getTypeArguments().size()
-                    ? classType.getTypeArguments().get(step.index())
-                    : null; // diff-coverage: ignore -- the path was recorded on this type
-            case WILDCARD_UPPER_BOUND, WILDCARD_LOWER_BOUND ->
-                node instanceof Type.WildcardType wildcard ? wildcard.type : null;
-            case ARRAY_ELEMENT -> node instanceof Type.ArrayType array ? array.elemtype : null;
-            case ENCLOSING_TYPE ->
-                node instanceof Type.ClassType classType ? classType.getEnclosingType() : null;
-          };
+      node = TypePath.childAt(node, step.kind(), step.index());
       if (node == null) {
         return null; // diff-coverage: ignore -- the path was recorded on this type
       }

@@ -2,6 +2,7 @@ package com.uber.nullaway.generics;
 
 import static java.util.stream.Collectors.joining;
 
+import com.google.common.base.Preconditions;
 import com.google.errorprone.VisitorState;
 import com.google.errorprone.util.ASTHelpers;
 import com.sun.tools.javac.code.Attribute;
@@ -12,8 +13,9 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A visitor that pretty prints a generic type including its type-use nullability annotations, for
- * use in error messages.
+ * A visitor that pretty prints a generic type for use in error messages, writing {@code @Nullable}
+ * for a type-use annotation whose simple name is {@code Nullable} and dropping every other type-use
+ * annotation.
  *
  * <p>Nodes named by {@link TypePath} may be marked, in which case each printed form is bracketed by
  * {@link #MARK_START}, the index of every path that reaches it, {@link #MARK_TEXT}, and {@link
@@ -43,12 +45,14 @@ final class GenericTypePrettyPrintingVisitor
 
   private final VisitorState state;
 
+  /** How many paths a printer may mark: an index is printed as one digit. */
+  static final int MAX_MARKED_PATHS = 10;
+
   /**
    * The positions whose printed form is bracketed, in the order the caller numbers them. At most
-   * ten, since an index is printed as one digit. Two entries may reach one node, which is then
-   * bracketed once with both indices. An entry is {@code null} where the caller has a position for
-   * the other side of the comparison and none here, which keeps the indices of the two sides
-   * aligned.
+   * {@link #MAX_MARKED_PATHS}. Two entries may reach one node, which is then bracketed once with
+   * both indices. An entry is {@code null} where the caller has a position for the other side of
+   * the comparison and none here, which keeps the indices of the two sides aligned.
    */
   private final List<@Nullable TypePath> markedPaths;
 
@@ -60,6 +64,11 @@ final class GenericTypePrettyPrintingVisitor
   }
 
   GenericTypePrettyPrintingVisitor(VisitorState state, List<@Nullable TypePath> markedPaths) {
+    Preconditions.checkArgument(
+        markedPaths.size() <= MAX_MARKED_PATHS,
+        "%s marked paths; a mark index is printed as one digit, so at most %s are supported",
+        markedPaths.size(),
+        MAX_MARKED_PATHS);
     this.state = state;
     this.markedPaths = markedPaths;
   }

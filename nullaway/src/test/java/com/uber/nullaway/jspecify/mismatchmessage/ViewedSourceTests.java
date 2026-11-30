@@ -108,7 +108,7 @@ public class ViewedSourceTests extends MismatchMessageTestBase {
         Map.of(
             "SELF",
             """
-            incompatible nullability in type argument for T of Base: a non-wildcard type argument must have the same nullness in source and target; source has Sub where target requires @Nullable Sub
+            incompatible nullability in type argument for T of Base: a non-wildcard type argument must have the same nullability in source and target; source has Sub where target requires @Nullable Sub
                 source:           Sub
                 source supertype: Base<Sub>
                                        ^^^
@@ -117,7 +117,7 @@ public class ViewedSourceTests extends MismatchMessageTestBase {
             """,
             "ARGUMENT",
             """
-            incompatible nullability in type argument for T of Base: a non-wildcard type argument must have the same nullness in source and target; source has Sub where target requires @Nullable Sub
+            incompatible nullability in type argument for T of Base: a non-wildcard type argument must have the same nullability in source and target; source has Sub where target requires @Nullable Sub
                 source:           Holder<Sub>
                 source supertype: Base<Sub>
                                        ^^^
@@ -241,6 +241,58 @@ public class ViewedSourceTests extends MismatchMessageTestBase {
         """);
   }
 
+  @Test
+  public void aTypeVariableBelowAWildcardBoundOfTheDeclaredSupertypeIsMarkedAtTheWrittenArgument() {
+    assertMessages(
+        Map.of(
+            "UPPER_BOUND",
+            """
+            incompatible nullability in type argument for B of Base -> type argument for E of List -> upper bound of wildcard -> type argument for X of Box: source has @Nullable String where target requires String
+                source: Sub<@Nullable String>
+                            ^^^^^^^^^^^^^^^^
+                target: Base<List<? extends Box<String>>>
+                                                ^^^^^^
+            """,
+            "LOWER_BOUND",
+            """
+            incompatible nullability in type argument for B of Base -> type argument for E of List -> lower bound of wildcard -> type argument for X of Box: source has @Nullable String where target requires String
+                source: SuperSub<@Nullable String>
+                                 ^^^^^^^^^^^^^^^^
+                target: Base<List<? super Box<String>>>
+                                              ^^^^^^
+            """,
+            "WRITTEN",
+            """
+            incompatible nullability in type argument for B of Base -> type argument for E of List -> upper bound of wildcard -> type argument for X of Box: source has @Nullable String where target requires String
+                source:           Strings
+                source supertype: Base<List<? extends Box<@Nullable String>>>
+                                                          ^^^^^^^^^^^^^^^^
+                target:           Base<List<? extends Box<String>>>
+                                                          ^^^^^^
+            """),
+        """
+        static class Base<B extends @Nullable Object> {}
+        static class Box<X extends @Nullable Object> {}
+        static class Sub<T extends @Nullable Object> extends Base<List<? extends Box<T>>> {}
+        static class SuperSub<T extends @Nullable Object> extends Base<List<? super Box<T>>> {}
+        static class Strings extends Base<List<? extends Box<@Nullable String>>> {}
+        static void take(Base<List<? extends Box<String>>> b) {}
+        static void takeSuper(Base<List<? super Box<String>>> b) {}
+        void upperBound(Sub<@Nullable String> s) {
+          // BUG: Diagnostic matches: UPPER_BOUND
+          take(s);
+        }
+        void lowerBound(SuperSub<@Nullable String> s) {
+          // BUG: Diagnostic matches: LOWER_BOUND
+          takeSuper(s);
+        }
+        void written(Strings s) {
+          // BUG: Diagnostic matches: WRITTEN
+          take(s);
+        }
+        """);
+  }
+
   // The target line of an intersection has no caret under either differing position (#2202).
   @Test
   public void eachComponentOfAnIntersectionTargetIsComparedUnderItsOwnView() {
@@ -270,6 +322,8 @@ public class ViewedSourceTests extends MismatchMessageTestBase {
         """);
   }
 
+  // Below the root of the type, the source line of BELOW_ROOT gets no caret and no source supertype
+  // line (#2197).
   @Test
   public void aWildcardFromTheSubclassDeclarationIsNamedOnlyWhereALinePrintsIt() {
     assertMessages(

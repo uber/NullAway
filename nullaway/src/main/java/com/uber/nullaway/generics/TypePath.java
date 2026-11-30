@@ -1,13 +1,16 @@
 package com.uber.nullaway.generics;
 
 import com.google.common.collect.ImmutableList;
+import com.sun.tools.javac.code.BoundKind;
 import com.sun.tools.javac.code.Type;
 import java.util.Objects;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A position inside a printed type, as the sequence of descents that reaches it from the root.
+ * A position inside a type, as the sequence of descents that reaches it from the root. A position
+ * may lie below a bound the printer does not show, such as the upper bound of {@code ?}; a caret
+ * for such a position goes under the wildcard that hides the bound.
  *
  * <p>A position rather than an instance: javac hands back one {@code Type} instance for a plain
  * reference such as {@code String}, and substitution can put one instance at two type-argument
@@ -85,6 +88,39 @@ final class TypePath {
         case ENCLOSING_TYPE -> "enclosing type";
       };
     }
+  }
+
+  /**
+   * Returns the node a step of {@code kind} reaches from {@code node}, or {@code null} where {@code
+   * node} is not of the kind the step descends from: a class type with a type argument at {@code
+   * index}, a class type whose enclosing type is a class type, an array, or a wildcard or capture
+   * that states a bound of the step's kind. So it returns {@code null} for the upper bound of
+   * {@code ?} and of {@code ? super X}, which neither states.
+   */
+  static @Nullable Type childAt(Type node, Step.Kind kind, int index) {
+    return switch (kind) {
+      case TYPE_ARGUMENT ->
+          node instanceof Type.ClassType classType && index < classType.getTypeArguments().size()
+              ? classType.getTypeArguments().get(index)
+              : null; // diff-coverage: ignore -- no test replays a path on a shorter type
+      case ENCLOSING_TYPE ->
+          node instanceof Type.ClassType classType
+                  && classType.getEnclosingType() instanceof Type.ClassType enclosing
+              ? enclosing
+              : null;
+      case ARRAY_ELEMENT -> node instanceof Type.ArrayType array ? array.elemtype : null;
+      case WILDCARD_UPPER_BOUND -> statedBound(node, BoundKind.EXTENDS);
+      case WILDCARD_LOWER_BOUND -> statedBound(node, BoundKind.SUPER);
+    };
+  }
+
+  /**
+   * Returns the bound of {@code kind} that {@code node} states, where it is a wildcard or the
+   * capture of one, or {@code null}.
+   */
+  private static @Nullable Type statedBound(Type node, BoundKind kind) {
+    Type.WildcardType wildcard = GenericsUtils.asWildcard(node);
+    return wildcard != null && wildcard.kind == kind ? wildcard.type : null;
   }
 
   private static final TypePath ROOT = new TypePath(null, null, 0);

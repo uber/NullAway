@@ -271,8 +271,9 @@ final class NullabilityMismatches {
   /** Steps into type argument {@code index} of {@code lhs} and of {@code rhsView}. */
   Frame enterTypeArgument(int index, Type.ClassType lhs, Type.ClassType rhsView) {
     return enter(
-        new Step(TypePath.Step.Kind.TYPE_ARGUMENT, index, lhs, lhs.getTypeArguments().get(index)),
-        new Step(
+        new ComparisonStep(
+            TypePath.Step.Kind.TYPE_ARGUMENT, index, lhs, lhs.getTypeArguments().get(index)),
+        new ComparisonStep(
             TypePath.Step.Kind.TYPE_ARGUMENT,
             index,
             rhsView,
@@ -282,15 +283,16 @@ final class NullabilityMismatches {
   /** Steps into the enclosing type of {@code lhs} and of {@code rhsView}. */
   Frame enterEnclosingType(Type.ClassType lhs, Type.ClassType rhsView) {
     return enter(
-        new Step(TypePath.Step.Kind.ENCLOSING_TYPE, -1, lhs, lhs.getEnclosingType()),
-        new Step(TypePath.Step.Kind.ENCLOSING_TYPE, -1, rhsView, rhsView.getEnclosingType()));
+        new ComparisonStep(TypePath.Step.Kind.ENCLOSING_TYPE, -1, lhs, lhs.getEnclosingType()),
+        new ComparisonStep(
+            TypePath.Step.Kind.ENCLOSING_TYPE, -1, rhsView, rhsView.getEnclosingType()));
   }
 
   /** Steps into the component types of two arrays. */
   Frame enterArrayElement(Type.ArrayType lhs, Type.ArrayType rhs) {
     return enter(
-        new Step(TypePath.Step.Kind.ARRAY_ELEMENT, -1, lhs, lhs.elemtype),
-        new Step(TypePath.Step.Kind.ARRAY_ELEMENT, -1, rhs, rhs.elemtype));
+        new ComparisonStep(TypePath.Step.Kind.ARRAY_ELEMENT, -1, lhs, lhs.elemtype),
+        new ComparisonStep(TypePath.Step.Kind.ARRAY_ELEMENT, -1, rhs, rhs.elemtype));
   }
 
   /**
@@ -302,10 +304,12 @@ final class NullabilityMismatches {
     return enter(
         lhsWildcard == null
             ? null
-            : new Step(TypePath.Step.Kind.WILDCARD_UPPER_BOUND, -1, lhsWildcard, lhsBound),
+            : new ComparisonStep(
+                TypePath.Step.Kind.WILDCARD_UPPER_BOUND, -1, lhsWildcard, lhsBound),
         rhsWildcard == null
             ? null
-            : new Step(TypePath.Step.Kind.WILDCARD_UPPER_BOUND, -1, rhsWildcard, rhsBound));
+            : new ComparisonStep(
+                TypePath.Step.Kind.WILDCARD_UPPER_BOUND, -1, rhsWildcard, rhsBound));
   }
 
   /**
@@ -317,10 +321,11 @@ final class NullabilityMismatches {
       Type lhsWildcard, Type lhsBound, @Nullable Type rhsWildcard, Type rhsBound) {
     Frame saved =
         enter(
-            new Step(TypePath.Step.Kind.WILDCARD_LOWER_BOUND, -1, lhsWildcard, lhsBound),
+            new ComparisonStep(TypePath.Step.Kind.WILDCARD_LOWER_BOUND, -1, lhsWildcard, lhsBound),
             rhsWildcard == null
                 ? null
-                : new Step(TypePath.Step.Kind.WILDCARD_LOWER_BOUND, -1, rhsWildcard, rhsBound));
+                : new ComparisonStep(
+                    TypePath.Step.Kind.WILDCARD_LOWER_BOUND, -1, rhsWildcard, rhsBound));
     frame =
         new Frame(
             frame.targetSteps(),
@@ -366,16 +371,16 @@ final class NullabilityMismatches {
    * @param parent the node the comparison steps from
    * @param child the node it steps to
    */
-  private record Step(TypePath.Step.Kind kind, int index, Type parent, Type child) {}
+  private record ComparisonStep(TypePath.Step.Kind kind, int index, Type parent, Type child) {}
 
   /**
    * Takes one step on each side the visitor names, and returns the frame from before it. A {@code
    * null} step leaves that side where it is.
    */
-  private Frame enter(@Nullable Step lhs, @Nullable Step rhs) {
+  private Frame enter(@Nullable ComparisonStep lhs, @Nullable ComparisonStep rhs) {
     Frame saved = frame;
-    Step targetStep = saved.swapped() ? rhs : lhs;
-    Step sourceStep = saved.swapped() ? lhs : rhs;
+    ComparisonStep targetStep = saved.swapped() ? rhs : lhs;
+    ComparisonStep sourceStep = saved.swapped() ? lhs : rhs;
     TypePath targetSteps = saved.targetSteps();
     Track target = saved.target();
     if (targetStep != null) {
@@ -399,7 +404,7 @@ final class NullabilityMismatches {
   }
 
   /** Names {@code step} for the {@code path} line, in the class the comparison stepped from. */
-  private static TypePath.Step comparedStep(Step step) {
+  private static TypePath.Step comparedStep(ComparisonStep step) {
     return switch (step.kind()) {
       case TYPE_ARGUMENT -> typeArgumentStep(step.parent(), step.index());
       case WILDCARD_UPPER_BOUND -> TypePath.Step.wildcardUpperBound();
@@ -425,7 +430,7 @@ final class NullabilityMismatches {
    * Follows {@code step} of the comparison in the written type {@code track} follows, as the class
    * comment describes.
    */
-  private static Track follow(Track track, Step step) {
+  private static Track follow(Track track, ComparisonStep step) {
     return switch (track.state()) {
       case HIDDEN -> {
         HiddenBound hidden = castToNonNull(track.hidden());
@@ -451,47 +456,35 @@ final class NullabilityMismatches {
    * for a type argument or an enclosing type, an array for an array element, and a wildcard for a
    * bound. Returns {@code null} where it is of another kind.
    */
-  private static @Nullable Track childByPosition(Track track, Step step) {
+  private static @Nullable Track childByPosition(Track track, ComparisonStep step) {
     Type node = track.node();
+    if (!isOfSteppedFromClass(node, step)) {
+      return null;
+    }
+    Type child = TypePath.childAt(node, step.kind(), step.index());
+    if (child != null) {
+      return Track.located(child, track.path().then(comparedStep(step)));
+    }
+    // the upper bound of `?` and `? super X` is not printed, so the caret stays on the wildcard
+    return step.kind() == TypePath.Step.Kind.WILDCARD_UPPER_BOUND
+            && GenericsUtils.asWildcard(node) != null
+        ? new Track(
+            Track.State.HIDDEN,
+            node,
+            track.path(),
+            null,
+            new HiddenBound(step.child(), TypePath.root()))
+        : null; // diff-coverage: ignore -- the track stands at the node the check steps from
+  }
+
+  /**
+   * Whether {@code node} is of the class the comparison stepped from, where {@code step} goes into
+   * a type argument or an enclosing type; other steps descend from a node of any class.
+   */
+  private static boolean isOfSteppedFromClass(Type node, ComparisonStep step) {
     return switch (step.kind()) {
-      case TYPE_ARGUMENT ->
-          node instanceof Type.ClassType classType
-                  && classType.tsym.equals(step.parent().tsym)
-                  && step.index() < classType.getTypeArguments().size()
-              ? Track.located(
-                  classType.getTypeArguments().get(step.index()),
-                  track.path().then(typeArgumentStep(classType, step.index())))
-              : null;
-      case ENCLOSING_TYPE ->
-          node instanceof Type.ClassType classType && classType.tsym.equals(step.parent().tsym)
-              ? Track.located(
-                  classType.getEnclosingType(), track.path().then(TypePath.Step.enclosingType()))
-              : null;
-      case ARRAY_ELEMENT ->
-          node instanceof Type.ArrayType arrayType
-              ? Track.located(arrayType.elemtype, track.path().then(TypePath.Step.arrayElement()))
-              : null; // diff-coverage: ignore -- the track stands at the node the check steps from
-      case WILDCARD_UPPER_BOUND -> {
-        Type.WildcardType wildcard = GenericsUtils.asWildcard(node);
-        if (wildcard == null) {
-          yield null; // diff-coverage: ignore -- the track stands at the node the check steps from
-        }
-        // the upper bound of `?` and `? super X` is not printed, so the caret stays on the wildcard
-        yield wildcard.kind == BoundKind.EXTENDS
-            ? Track.located(wildcard.type, track.path().then(TypePath.Step.wildcardUpperBound()))
-            : new Track(
-                Track.State.HIDDEN,
-                node,
-                track.path(),
-                null,
-                new HiddenBound(step.child(), TypePath.root()));
-      }
-      case WILDCARD_LOWER_BOUND -> {
-        Type.WildcardType wildcard = GenericsUtils.asWildcard(node);
-        yield wildcard != null && wildcard.kind == BoundKind.SUPER
-            ? Track.located(wildcard.type, track.path().then(TypePath.Step.wildcardLowerBound()))
-            : null; // diff-coverage: ignore -- the track stands at the node the check steps from
-      }
+      case TYPE_ARGUMENT, ENCLOSING_TYPE -> step.parent().tsym.equals(node.tsym);
+      case WILDCARD_UPPER_BOUND, WILDCARD_LOWER_BOUND, ARRAY_ELEMENT -> true;
     };
   }
 
@@ -503,36 +496,16 @@ final class NullabilityMismatches {
    * supertype, since the annotation is not written at the argument; a step below it, or a class
    * comparison at it ({@link #viewedAs}), goes on from the written type argument.
    */
-  private static Track followDeclared(Track track, Step step) {
+  private static Track followDeclared(Track track, ComparisonStep step) {
     Track argument = writtenArgumentAt(track);
     if (argument != null) {
       return follow(argument, step);
     }
     Type declared = castToNonNull(track.declared());
     Type child =
-        switch (step.kind()) {
-          case TYPE_ARGUMENT ->
-              declared instanceof Type.ClassType classType
-                      && classType.tsym.equals(step.parent().tsym)
-                      && step.index() < classType.getTypeArguments().size()
-                  ? classType.getTypeArguments().get(step.index())
-                  : null; // diff-coverage: ignore -- the view has this shape
-          case ENCLOSING_TYPE ->
-              declared instanceof Type.ClassType classType
-                      && classType.tsym.equals(step.parent().tsym)
-                  ? classType.getEnclosingType()
-                  : null; // diff-coverage: ignore -- the view has this shape
-          case ARRAY_ELEMENT ->
-              declared instanceof Type.ArrayType arrayType ? arrayType.elemtype : null;
-          case WILDCARD_UPPER_BOUND, WILDCARD_LOWER_BOUND -> {
-            Type.WildcardType wildcard = GenericsUtils.asWildcard(declared);
-            BoundKind kind =
-                step.kind() == TypePath.Step.Kind.WILDCARD_UPPER_BOUND
-                    ? BoundKind.EXTENDS
-                    : BoundKind.SUPER;
-            yield wildcard != null && wildcard.kind == kind ? wildcard.type : null;
-          }
-        };
+        isOfSteppedFromClass(declared, step)
+            ? TypePath.childAt(declared, step.kind(), step.index())
+            : null; // diff-coverage: ignore -- the view has this shape
     if (child == null) {
       return Track.lost(track);
     }

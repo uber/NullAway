@@ -718,11 +718,11 @@ public class JDKIntegrationTest {
                 @Nullable List<Integer>[] nonNullTypeArgMixed = (@Nullable List<Integer>[]) new List<?>[3];
                 // === test calls
                 ParameterAnnotation.nestedAnnotations(nullableTypeArg, nullableArray, nullableMixed);
-                // BUG: Diagnostic contains: incompatible nullability in type argument for E of List: a non-wildcard type argument must have the same nullness in source and target; source has String where target requires @Nullable String
+                // BUG: Diagnostic contains: incompatible nullability in type argument for E of List: a non-wildcard type argument must have the same nullability in source and target; source has String where target requires @Nullable String
                 ParameterAnnotation.nestedAnnotations(nonNullTypeArg, nullableArray, nullableMixed);
                 ParameterAnnotation.nestedAnnotations(nullableTypeArg, nonNullArray, nullableMixed);
                 ParameterAnnotation.nestedAnnotations(nullableTypeArg, nullableArray, nonNullArrayMixed);
-                // BUG: Diagnostic contains: incompatible nullability in component type -> type argument for E of List: a non-wildcard type argument must have the same nullness in source and target; source has Integer where target requires @Nullable Integer
+                // BUG: Diagnostic contains: incompatible nullability in component type -> type argument for E of List: a non-wildcard type argument must have the same nullability in source and target; source has Integer where target requires @Nullable Integer
                 ParameterAnnotation.nestedAnnotations(nullableTypeArg, nullableArray, nonNullTypeArgMixed);
               }
             }

@@ -135,7 +135,7 @@ public class PathTests extends MismatchMessageTestBase {
   public void pathReachesATypeArgumentOfAnArrayElement() {
     assertMessage(
         """
-        incompatible nullability in component type -> type argument for E of List: a non-wildcard type argument must have the same nullness in source and target; source has String where target requires @Nullable String
+        incompatible nullability in component type -> type argument for E of List: a non-wildcard type argument must have the same nullability in source and target; source has String where target requires @Nullable String
             source: List<String> []
                          ^^^^^^
             target: @Nullable List<@Nullable String> []

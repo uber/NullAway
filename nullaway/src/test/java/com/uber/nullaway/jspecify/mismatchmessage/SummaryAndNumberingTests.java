@@ -7,7 +7,7 @@ import org.junit.Test;
  * The first line of a generic nullability message names the position of the first difference, how
  * many other positions differ, and the two types at the first one, so that it stands alone where a
  * tool shows only that line. Where there are several, each gets a numbered entry, five at most, and
- * a line after them counts the rest. A non-wildcard type argument must have the same nullness in
+ * a line after them counts the rest. A non-wildcard type argument must have the same nullability in
  * the source and the target, and the first line says so where the source is the less nullable side.
  */
 public class SummaryAndNumberingTests extends MismatchMessageTestBase {
@@ -144,7 +144,7 @@ public class SummaryAndNumberingTests extends MismatchMessageTestBase {
         Map.of(
             "ONLY",
             """
-            incompatible nullability in type argument for E of List: a non-wildcard type argument must have the same nullness in source and target; source has String where target requires @Nullable String
+            incompatible nullability in type argument for E of List: a non-wildcard type argument must have the same nullability in source and target; source has String where target requires @Nullable String
                 source: List<String>
                              ^^^^^^
                 target: List<@Nullable String>
@@ -166,7 +166,7 @@ public class SummaryAndNumberingTests extends MismatchMessageTestBase {
              \s
                 2. path: type argument for V of Map
                    source: String
-                   target: @Nullable String (a non-wildcard type argument must have the same nullness in source and target)
+                   target: @Nullable String (a non-wildcard type argument must have the same nullability in source and target)
             """),
         """
         static void takeMap(Map<String, @Nullable String> m) {}

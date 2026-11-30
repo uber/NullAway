@@ -289,7 +289,7 @@ public class BytecodeGenericsTests extends NullAwayTestsBase {
             import com.uber.lib.generics.NullableTypeParam;
             class Test {
               static void testPositive(NullableTypeParam<String> t1) {
-                // BUG: Diagnostic contains: incompatible nullability in type argument for E of NullableTypeParam: a non-wildcard type argument must have the same nullness in source and target; source has String where target requires @Nullable String
+                // BUG: Diagnostic contains: incompatible nullability in type argument for E of NullableTypeParam: a non-wildcard type argument must have the same nullability in source and target; source has String where target requires @Nullable String
                 NullableTypeParam.staticField = t1;
                 // BUG: Diagnostic contains: incompatible nullability in type argument for E of NullableTypeParam: source has @Nullable String where target requires String
                 NullableTypeParam<String> t2 = NullableTypeParam.staticField;
@@ -315,7 +315,7 @@ public class BytecodeGenericsTests extends NullAwayTestsBase {
             import com.uber.lib.generics.GenericTypeArgMethods;
             class Test {
               static void testPositive(NullableTypeParam<String> t1) {
-                // BUG: Diagnostic contains: incompatible nullability in type argument for E of NullableTypeParam: a non-wildcard type argument must have the same nullness in source and target; source has String where target requires @Nullable String
+                // BUG: Diagnostic contains: incompatible nullability in type argument for E of NullableTypeParam: a non-wildcard type argument must have the same nullability in source and target; source has String where target requires @Nullable String
                 GenericTypeArgMethods.nullableTypeParamArg(t1);
                 // BUG: Diagnostic contains: incompatible nullability in type argument for E of NullableTypeParam: source has @Nullable String where target requires String
                 NullableTypeParam<String> t2 = GenericTypeArgMethods.nullableTypeParamReturn();

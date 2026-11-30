@@ -43,9 +43,10 @@ public class CheckIdenticalNullabilityVisitor extends Types.DefaultTypeVisitor<B
   private @Nullable Set<ContainmentKey> successfulWildcardComparisons;
 
   /**
-   * Checks in progress or passed during the current outermost wildcard comparison. Every nested
-   * check must pass for the outermost check to pass, so a repeat can return true while the first
-   * check finishes. Save these results only if the outermost check succeeds; otherwise discard
+   * Checks in progress or finished during the current outermost wildcard comparison. Every nested
+   * check must pass for the outermost check to pass, so a repeat can return true: a check still in
+   * progress decides the outermost result when it finishes, and a finished one that failed has
+   * already failed it. Save these results only if the outermost check succeeds; otherwise discard
    * them.
    */
   private @Nullable Set<ContainmentKey> provisionalWildcardComparisons;
@@ -481,7 +482,7 @@ public class CheckIdenticalNullabilityVisitor extends Types.DefaultTypeVisitor<B
     Set<Type> activeRhsArguments = active.get(lhsWildcard);
     if ((activeRhsArguments != null && activeRhsArguments.contains(rhsTypeArgument))
         || !provisional.add(key)) {
-      // This check is in progress or has already passed. Any later failure still fails the outer
+      // This check is in progress or has already been made. A failure of either fails the outer
       // check.
       return true;
     }

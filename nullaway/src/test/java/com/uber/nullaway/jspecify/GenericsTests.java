@@ -349,13 +349,13 @@ public class GenericsTests extends NullAwayTestsBase {
               }
               public void testPositive() {
                 addCallback(
-                    // BUG: Diagnostic contains: incompatible nullability in type argument for T of Callback: a non-wildcard type argument must have the same nullness in source and target; source has Integer where target requires @Nullable Integer
+                    // BUG: Diagnostic contains: incompatible nullability in type argument for T of Callback: a non-wildcard type argument must have the same nullability in source and target; source has Integer where target requires @Nullable Integer
                     new Callback<Integer>() {
                       @Override
                       public void onResult(Integer value) {
-                        // BUG: Diagnostic contains: incompatible nullability in type argument for T of Callback: a non-wildcard type argument must have the same nullness in source and target; source has Integer where target requires @Nullable Integer
+                        // BUG: Diagnostic contains: incompatible nullability in type argument for T of Callback: a non-wildcard type argument must have the same nullability in source and target; source has Integer where target requires @Nullable Integer
                         removeCallback(this);
-                        // BUG: Diagnostic contains: incompatible nullability in type argument for T of Callback: a non-wildcard type argument must have the same nullness in source and target; source has Integer where target requires @Nullable Integer
+                        // BUG: Diagnostic contains: incompatible nullability in type argument for T of Callback: a non-wildcard type argument must have the same nullability in source and target; source has Integer where target requires @Nullable Integer
                         Callback<@Nullable Integer> self = this;
                       }
                       void callOnResult() {
@@ -503,7 +503,7 @@ public class GenericsTests extends NullAwayTestsBase {
               static class SampleClass<E extends @Nullable Object> {}
               static class SampleClassMultipleArguments<E1 extends @Nullable Object, E2> {}
               static void testPositive() {
-                // BUG: Diagnostic contains: incompatible nullability in type argument for E1 of SampleClassMultipleArguments -> type argument for E of SampleClass -> type argument for E of SampleClass: a non-wildcard type argument must have the same nullness in source and target; source has String where target requires @Nullable String
+                // BUG: Diagnostic contains: incompatible nullability in type argument for E1 of SampleClassMultipleArguments -> type argument for E of SampleClass -> type argument for E of SampleClass: a non-wildcard type argument must have the same nullability in source and target; source has String where target requires @Nullable String
                 SampleClassMultipleArguments<SampleClass<SampleClass<@Nullable String>>, String> t1 =
                     new SampleClassMultipleArguments<SampleClass<SampleClass<String>>, String>();
               }
@@ -552,7 +552,7 @@ public class GenericsTests extends NullAwayTestsBase {
               interface Fn2<P extends @Nullable Object> {}
               class FnImpl implements Fn1<@Nullable String, @Nullable String>, Fn2<String> {}
               void testPositive() {
-                // BUG: Diagnostic contains: incompatible nullability in type argument for P of Fn2: a non-wildcard type argument must have the same nullness in source and target; source has String where target requires @Nullable String
+                // BUG: Diagnostic contains: incompatible nullability in type argument for P of Fn2: a non-wildcard type argument must have the same nullability in source and target; source has String where target requires @Nullable String
                 Fn2<@Nullable String> f = new FnImpl();
               }
               void testNegative() {
@@ -579,7 +579,7 @@ public class GenericsTests extends NullAwayTestsBase {
               class FnImpl2 extends SubClassA<@Nullable String> {}
               void testPositive() {
                 SuperClassC<@Nullable String> f;
-                // BUG: Diagnostic contains: incompatible nullability in type argument for P1 of SuperClassC: a non-wildcard type argument must have the same nullness in source and target; source has String where target requires @Nullable String
+                // BUG: Diagnostic contains: incompatible nullability in type argument for P1 of SuperClassC: a non-wildcard type argument must have the same nullability in source and target; source has String where target requires @Nullable String
                 f = new FnImpl1();
               }
               void testNegative() {
@@ -634,7 +634,7 @@ public class GenericsTests extends NullAwayTestsBase {
                 Super<@Nullable String, String> s = new Sub<String, @Nullable String>();
               }
               void testPositive() {
-                // BUG: Diagnostic contains: incompatible nullability in type argument for A of Super and 1 other differing position: a non-wildcard type argument must have the same nullness in source and target; source has String where target requires @Nullable String
+                // BUG: Diagnostic contains: incompatible nullability in type argument for A of Super and 1 other differing position: a non-wildcard type argument must have the same nullability in source and target; source has String where target requires @Nullable String
                 Super<@Nullable String, String> s2 = new Sub<@Nullable String, String>();
               }
             }
@@ -1008,7 +1008,7 @@ public class GenericsTests extends NullAwayTestsBase {
                 }
               }
               static void testPositive() {
-                // BUG: Diagnostic contains: incompatible nullability in type argument for T1 of A: a non-wildcard type argument must have the same nullness in source and target; source has Object where target requires @Nullable Object
+                // BUG: Diagnostic contains: incompatible nullability in type argument for T1 of A: a non-wildcard type argument must have the same nullability in source and target; source has Object where target requires @Nullable Object
                 A<@Nullable Object> p = new B<>();
               }
               static void testNegative() {
@@ -1034,7 +1034,7 @@ public class GenericsTests extends NullAwayTestsBase {
                return new A<@Nullable String>();
               }
               static A<@Nullable String> testPositive2() {
-               // BUG: Diagnostic contains: incompatible nullability in type argument for T of A: a non-wildcard type argument must have the same nullness in source and target; source has String where target requires @Nullable String
+               // BUG: Diagnostic contains: incompatible nullability in type argument for T of A: a non-wildcard type argument must have the same nullability in source and target; source has String where target requires @Nullable String
                return new A<String>();
               }
               static A<@Nullable String> testNegative() {
@@ -1229,11 +1229,11 @@ public class GenericsTests extends NullAwayTestsBase {
                 A<String> a = sampleMethod1(a1, a2);
               }
               static void testPositive2(A<A<String>> a1, A<String> a2) {
-                // BUG: Diagnostic contains: incompatible nullability in type argument for T of A -> type argument for T of A: a non-wildcard type argument must have the same nullness in source and target; source has String where target requires @Nullable String
+                // BUG: Diagnostic contains: incompatible nullability in type argument for T of A -> type argument for T of A: a non-wildcard type argument must have the same nullability in source and target; source has String where target requires @Nullable String
                 A<String> a = sampleMethod2(a1, a2);
               }
               static void testPositive3(A<String> a1) {
-                // BUG: Diagnostic contains: incompatible nullability in type argument for T of A: a non-wildcard type argument must have the same nullness in source and target; source has String where target requires @Nullable String
+                // BUG: Diagnostic contains: incompatible nullability in type argument for T of A: a non-wildcard type argument must have the same nullability in source and target; source has String where target requires @Nullable String
                 sampleMethod3(a1);
               }
               static void testNegative(A<A<String>> a1, A<String> a2) {
@@ -1258,7 +1258,7 @@ public class GenericsTests extends NullAwayTestsBase {
                 void bar(A<T> a) { foo(a); this.foo(a); }
               }
               static void test(A<@Nullable String> p, A<String> q) {
-                // BUG: Diagnostic contains: incompatible nullability in type argument for T of A: a non-wildcard type argument must have the same nullness in source and target; source has String where target requires @Nullable String
+                // BUG: Diagnostic contains: incompatible nullability in type argument for T of A: a non-wildcard type argument must have the same nullability in source and target; source has String where target requires @Nullable String
                 p.foo(q);
                 // this one is fine
                 p.foo(p);
@@ -1391,7 +1391,7 @@ public class GenericsTests extends NullAwayTestsBase {
             class Test {
               static class A<T extends @Nullable Object> { }
               static void testPositive() {
-                // BUG: Diagnostic contains: incompatible nullability in type argument for T of A -> component type -> type argument for T of A: a non-wildcard type argument must have the same nullness in source and target; source has String where target requires @Nullable String
+                // BUG: Diagnostic contains: incompatible nullability in type argument for T of A -> component type -> type argument for T of A: a non-wildcard type argument must have the same nullability in source and target; source has String where target requires @Nullable String
                 A<A<@Nullable String>[]> var1 = new A<A<String>[]>();
                 // BUG: Diagnostic contains: incompatible nullability in type argument for T of A -> component type -> type argument for T of A: source has @Nullable String where target requires String
                 A<A<String>[]> var2 = new A<A<@Nullable String>[]>();
@@ -1435,7 +1435,7 @@ public class GenericsTests extends NullAwayTestsBase {
             class Test {
               static class A<T extends @Nullable Object> { }
               static void testPositive() {
-                // BUG: Diagnostic contains: incompatible nullability in type argument for T of A: a non-wildcard type argument must have the same nullness in source and target; source has int [] where target requires int @Nullable []
+                // BUG: Diagnostic contains: incompatible nullability in type argument for T of A: a non-wildcard type argument must have the same nullability in source and target; source has int [] where target requires int @Nullable []
                 A<int @Nullable[]> x = new A<int[]>();
               }
               static void testNegative() {
@@ -2064,7 +2064,7 @@ public class GenericsTests extends NullAwayTestsBase {
                 Outer<String>.Inner result = input;
               }
               void staticSubclassWithNonNullOuterMismatches(NonNullInner input) {
-                // BUG: Diagnostic contains: incompatible nullability in enclosing type -> type argument for T of Outer: a non-wildcard type argument must have the same nullness in source and target; source has String where target requires @Nullable String
+                // BUG: Diagnostic contains: incompatible nullability in enclosing type -> type argument for T of Outer: a non-wildcard type argument must have the same nullability in source and target; source has String where target requires @Nullable String
                 Outer<@Nullable String>.Inner result = input;
               }
               void unrelatedEnclosingTypeMatches(Unrelated<String>.Derived input) {
@@ -3041,7 +3041,7 @@ public class GenericsTests extends NullAwayTestsBase {
               static void test2(Object o) {
                 var x = (A<@Nullable String> & Serializable) o;
                 x = new B();
-                // BUG: Diagnostic contains: incompatible nullability in type argument for T of A: a non-wildcard type argument must have the same nullness in source and target; source has String where target requires @Nullable String
+                // BUG: Diagnostic contains: incompatible nullability in type argument for T of A: a non-wildcard type argument must have the same nullability in source and target; source has String where target requires @Nullable String
                 x = new C();
               }
             }
@@ -3138,7 +3138,7 @@ public class GenericsTests extends NullAwayTestsBase {
                     foo(f);
                 }
                 void testPositive(Function<V, V> f) {
-                    // BUG: Diagnostic contains: incompatible nullability in type argument for T of Function and 1 other differing position: a non-wildcard type argument must have the same nullness in source and target; source has V where target requires @Nullable V
+                    // BUG: Diagnostic contains: incompatible nullability in type argument for T of Function and 1 other differing position: a non-wildcard type argument must have the same nullability in source and target; source has V where target requires @Nullable V
                     foo(f);
                 }
                 abstract void takesArray(Function<@Nullable V, @Nullable V>[] f);
@@ -3146,7 +3146,7 @@ public class GenericsTests extends NullAwayTestsBase {
                     takesArray(f);
                 }
                 void testPositiveArray(Function<V, V>[] f) {
-                    // BUG: Diagnostic contains: incompatible nullability in component type -> type argument for T of Function and 1 other differing position: a non-wildcard type argument must have the same nullness in source and target; source has V where target requires @Nullable V
+                    // BUG: Diagnostic contains: incompatible nullability in component type -> type argument for T of Function and 1 other differing position: a non-wildcard type argument must have the same nullability in source and target; source has V where target requires @Nullable V
                     takesArray(f);
                 }
             }
@@ -3200,7 +3200,7 @@ public class GenericsTests extends NullAwayTestsBase {
                     foo(f);
                 }
                 void testPositive2(Function<V, V> f) {
-                    // BUG: Diagnostic contains: incompatible nullability in type argument for R of Function: a non-wildcard type argument must have the same nullness in source and target; source has V where target requires @Nullable V
+                    // BUG: Diagnostic contains: incompatible nullability in type argument for R of Function: a non-wildcard type argument must have the same nullability in source and target; source has V where target requires @Nullable V
                     foo(f);
                 }
                 void testPositive3(Function<@Nullable V, @Nullable V> f) {
@@ -3286,7 +3286,7 @@ public class GenericsTests extends NullAwayTestsBase {
                 void bar(Function<String,String> f) {
                   // no error since foo is in @NullUnmarked code
                   foo = f;
-                  // BUG: Diagnostic contains: incompatible nullability in type argument for T of Function and 1 other differing position: a non-wildcard type argument must have the same nullness in source and target; source has String where target requires @Nullable String
+                  // BUG: Diagnostic contains: incompatible nullability in type argument for T of Function and 1 other differing position: a non-wildcard type argument must have the same nullability in source and target; source has String where target requires @Nullable String
                   bar = f;
                 }
               }
@@ -3440,7 +3440,7 @@ public class GenericsTests extends NullAwayTestsBase {
               }
               private static class B extends A<@Nullable Object> {
                 B(List<Object> l) {
-                  // BUG: Diagnostic contains: incompatible nullability in type argument for E of List: a non-wildcard type argument must have the same nullness in source and target; source has Object where target requires @Nullable Object
+                  // BUG: Diagnostic contains: incompatible nullability in type argument for E of List: a non-wildcard type argument must have the same nullability in source and target; source has Object where target requires @Nullable Object
                   super(l);
                 }
               }
@@ -3680,7 +3680,7 @@ public class GenericsTests extends NullAwayTestsBase {
               void test() {
                 // BUG: Diagnostic contains: incompatible nullability in type argument for T of A: source has @Nullable Object where target requires Object
                 A<Object> a = new B<Object>();
-                // BUG: Diagnostic contains: incompatible nullability in type argument for T of A: a non-wildcard type argument must have the same nullness in source and target; source has Object where target requires @Nullable Object
+                // BUG: Diagnostic contains: incompatible nullability in type argument for T of A: a non-wildcard type argument must have the same nullability in source and target; source has Object where target requires @Nullable Object
                 A<@Nullable Object> a2 = new C<@Nullable Object>();
               }
             }
@@ -3737,7 +3737,7 @@ public class GenericsTests extends NullAwayTestsBase {
                 Foo<@NonNull T> nonNullField = new Foo<>();
                 Foo<@Nullable T> nullableField = new Foo<>();
                 static void test(Foo<@Nullable String> nullableFoo, Foo<@NonNull String> nonnullFoo) {
-                  // BUG: Diagnostic contains: incompatible nullability in type argument for T of Foo: a non-wildcard type argument must have the same nullness in source and target; source has String where target requires @Nullable String
+                  // BUG: Diagnostic contains: incompatible nullability in type argument for T of Foo: a non-wildcard type argument must have the same nullability in source and target; source has String where target requires @Nullable String
                   Foo<@Nullable String> f1 = nullableFoo.nonNullField;
                   Foo<String> f2 = nullableFoo.nonNullField;
                   Foo<@Nullable String> f3 = nonnullFoo.nullableField;

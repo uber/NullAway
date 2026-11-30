@@ -33,6 +33,45 @@ public class CaretTests extends MismatchMessageTestBase {
   }
 
   @Test
+  public void aClassInsideAnImplicitBoundViewedAsItsSupertypeIsMarkedAtTheWildcard() {
+    assertMessages(
+        Map.of(
+            "WRITTEN",
+            """
+            incompatible nullability in type argument for T of Box -> upper bound of wildcard -> type argument for E of List: source has @Nullable String where target requires String
+                source: Box<?>
+                            ^
+                target: Box<? extends List<String>>
+                                           ^^^^^^
+                note: the unbounded wildcard ? in Box<?> has the upper bound of type parameter T of Box, which is ArrayList<@Nullable String> (JLS 5.1.10)
+            """,
+            "CAPTURED",
+            """
+            incompatible nullability in type argument for T of Box -> upper bound of wildcard -> type argument for E of List: source has @Nullable String where target requires String
+                source: Box<capture of ?>
+                            ^^^^^^^^^^^^
+                target: Box<? extends List<String>>
+                                           ^^^^^^
+                note: capture of ? is the captured type argument for T of Box, whose upper bound is ArrayList<@Nullable String> (JLS 5.1.10)
+            """),
+        """
+        static class Box<T extends ArrayList<@Nullable String>> {}
+        static void take(Box<? extends List<String>> b) {}
+        static Box<?> make() {
+          throw new RuntimeException();
+        }
+        void written(Box<?> b) {
+          // BUG: Diagnostic matches: WRITTEN
+          take(b);
+        }
+        void captured() {
+          // BUG: Diagnostic matches: CAPTURED
+          take(make());
+        }
+        """);
+  }
+
+  @Test
   public void caretSkipsATypeArgumentTheTargetAccepts() {
     assertMessage(
         """

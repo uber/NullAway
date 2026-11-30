@@ -81,7 +81,7 @@ public class LowerBoundAndRawSourceTests extends MismatchMessageTestBase {
         Map.of(
             "REORDERING_SUBCLASS",
             """
-            incompatible nullability in type argument for E of List -> lower bound of wildcard -> type argument for B of Pair: a non-wildcard type argument must have the same nullness in source and target; source has String where target requires @Nullable String
+            incompatible nullability in type argument for E of List -> lower bound of wildcard -> type argument for B of Pair: a non-wildcard type argument must have the same nullability in source and target; source has String where target requires @Nullable String
                 source: List<capture of ? super Pair<Integer, String>>
                                                               ^^^^^^
                 target: List<? super Rev<@Nullable String, Integer>>
@@ -94,6 +94,22 @@ public class LowerBoundAndRawSourceTests extends MismatchMessageTestBase {
                                                               ^^^^^^
                 target: List<? super Box<@Nullable String>>
                                          ^^^^^^^^^^^^^^^^
+            """,
+            "TWO_LOWER_BOUNDS",
+            """
+            incompatible nullability in type argument for E of List -> lower bound of wildcard -> type argument for E of List -> lower bound of wildcard: source has @Nullable String where target requires String
+                source: List<? super List<? super @Nullable String>>
+                                                  ^^^^^^^^^^^^^^^^
+                target: List<? super List<? super String>>
+                                                  ^^^^^^
+            """,
+            "TWO_LOWER_BOUNDS_THEN_A_TYPE_ARGUMENT",
+            """
+            incompatible nullability in type argument for E of List -> lower bound of wildcard -> type argument for E of List -> lower bound of wildcard -> type argument for T of Box: source has @Nullable String where target requires String
+                source: List<? super List<? super Box<@Nullable String>>>
+                                                      ^^^^^^^^^^^^^^^^
+                target: List<? super List<? super Box<String>>>
+                                                      ^^^^^^
             """),
         """
         static class Pair<A extends @Nullable Object, B extends @Nullable Object> {}
@@ -110,6 +126,16 @@ public class LowerBoundAndRawSourceTests extends MismatchMessageTestBase {
           // BUG: Diagnostic matches: WILDCARD_ONLY_IN_SOURCE
           List<? super Box<@Nullable String>> l = boxes();
           l.hashCode();
+        }
+        static void takeTwo(List<? super List<? super String>> l) {}
+        void twoLowerBounds(List<? super List<? super @Nullable String>> l) {
+          // BUG: Diagnostic matches: TWO_LOWER_BOUNDS
+          takeTwo(l);
+        }
+        static void takeTwoBoxes(List<? super List<? super Box<String>>> l) {}
+        void twoLowerBoundsThenATypeArgument(List<? super List<? super Box<@Nullable String>>> l) {
+          // BUG: Diagnostic matches: TWO_LOWER_BOUNDS_THEN_A_TYPE_ARGUMENT
+          takeTwoBoxes(l);
         }
         """);
   }
