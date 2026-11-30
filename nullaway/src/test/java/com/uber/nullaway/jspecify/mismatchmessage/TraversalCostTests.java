@@ -103,8 +103,7 @@ public class TraversalCostTests extends MismatchMessageTestBase {
   }
 
   // Each L<i> passes its X on to both L<i-1> in its bound, so the two sides differ at every level
-  // and
-  // no level shares a bound object with the other side.
+  // and no level shares a bound object with the other side.
   @Test(timeout = 30_000)
   public void aRejectedComparisonReachedAlongManyPathsIsWalkedOnce() {
     assertMessage(

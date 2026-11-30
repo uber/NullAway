@@ -454,7 +454,8 @@ final class NullabilityMismatches {
    * Returns the child {@code step} reaches from the written node of {@code track}, where that node
    * is of the kind the step descends from: a class type of the class the comparison stepped from
    * for a type argument or an enclosing type, an array for an array element, and a wildcard for a
-   * bound. Returns {@code null} where it is of another kind.
+   * bound. Returns {@code null} where it is of another kind, and for the enclosing type of a
+   * top-level class, which is not a class type.
    */
   private static @Nullable Track childByPosition(Track track, ComparisonStep step) {
     Type node = track.node();
@@ -474,7 +475,7 @@ final class NullabilityMismatches {
             track.path(),
             null,
             new HiddenBound(step.child(), TypePath.root()))
-        : null; // diff-coverage: ignore -- the track stands at the node the check steps from
+        : null;
   }
 
   /**

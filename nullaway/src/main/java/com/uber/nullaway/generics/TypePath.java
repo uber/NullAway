@@ -16,7 +16,8 @@ import org.jspecify.annotations.Nullable;
  * reference such as {@code String}, and substitution can put one instance at two type-argument
  * positions, so a node cannot be named by identity. The same path addresses the node for two
  * purposes that have to agree, a caret drawn under it by {@link GenericTypePrettyPrintingVisitor}
- * and the prose that names it in a diagnostic, which is why the steps are those the printer takes.
+ * and the prose that names it in a diagnostic, which is why the steps are the kinds of descent the
+ * printer takes.
  */
 final class TypePath {
 

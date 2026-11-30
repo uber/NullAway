@@ -557,6 +557,9 @@ public class NoteTests extends MismatchMessageTestBase {
 
   // The check views SubL<?> as Base, where U is @Nullable, and reports a false positive (#2206); a
   // note giving the bound T of SubL declares would contradict the first line.
+  // NO_NOTE_BELOW_AN_ENCLOSING_TYPE_OF_A_SUBCLASS_BOUND pins a known gap: the bound TopNested,
+  // viewed as Nested, does hold @Nullable String at X, but the walk to the note takes the enclosing
+  // type of TopNested itself, which has none, so no note is printed.
   @Test
   public void aHolderNoteIsPrintedOnlyWhereItsBoundHasTheNullnessTheCheckCompared() {
     assertMessages(
@@ -639,7 +642,7 @@ public class NoteTests extends MismatchMessageTestBase {
                                        ^^^^^^
                 note: the unbounded wildcard ? in Sub<?> has the upper bound of type parameter T of Sub, which is @Nullable Object (JLS 5.1.10)
             """,
-            "SUBCLASS_BOUND_HAS_NO_ENCLOSING_TYPE",
+            "NO_NOTE_BELOW_AN_ENCLOSING_TYPE_OF_A_SUBCLASS_BOUND",
             """
             incompatible nullability in type argument for T of Holder -> upper bound of wildcard -> enclosing type -> type argument for X of Enclosing: source has @Nullable String where target requires String
                 source: TopSub<?>
@@ -717,7 +720,7 @@ public class NoteTests extends MismatchMessageTestBase {
         static class Holder<T extends Enclosing<@Nullable String>.Nested<String>> {}
         static class TopSub<U extends TopNested> extends Holder<U> {}
         void subclassBoundHasNoEnclosingType(TopSub<?> s) {
-          // BUG: Diagnostic matches: SUBCLASS_BOUND_HAS_NO_ENCLOSING_TYPE
+          // BUG: Diagnostic matches: NO_NOTE_BELOW_AN_ENCLOSING_TYPE_OF_A_SUBCLASS_BOUND
           Holder<? extends Enclosing<String>.Nested<String>> h = s;
         }
         """);

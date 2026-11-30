@@ -322,6 +322,35 @@ public class ViewedSourceTests extends MismatchMessageTestBase {
         """);
   }
 
+  // The written source is the capture of ? extends A<@Nullable String>, while the comparison steps
+  // into B; the type argument of A is not the one compared, so the source line gets no caret.
+  @Test
+  public void theTypeArgumentOfAnotherIntersectionComponentIsNotMarked() {
+    assertMessage(
+        """
+        incompatible nullability in type argument for E of B: a non-wildcard type argument must have the same nullability in source and target; source has String where target requires @Nullable String
+            source:           capture of ? extends A<@Nullable String>
+            source supertype: B<String>
+                                ^^^^^^
+            target:           B<@Nullable String>
+                                ^^^^^^^^^^^^^^^^
+        """,
+        """
+        interface A<E extends @Nullable Object> { E a(); }
+        interface B<E extends @Nullable Object> { E b(); }
+        interface Holder<E extends @Nullable Object, T extends A<@Nullable E> & B<E>> {
+          T get();
+        }
+        interface Factory<E extends @Nullable Object> {
+          Holder<E, ? extends A<@Nullable E>> fromA();
+        }
+        static void test(Factory<String> factory) {
+          // BUG: Diagnostic matches: MESSAGE
+          B<@Nullable String> result = factory.fromA().get();
+        }
+        """);
+  }
+
   // Below the root of the type, the source line of BELOW_ROOT gets no caret and no source supertype
   // line (#2197).
   @Test
