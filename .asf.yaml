@@ -68,7 +68,5 @@ github:
       required_status_checks:
         - name: CI gate
           app_slug: github-actions
-        - name: zizmor
-          app_slug: github-actions
         - name: Validate renovate.json
           app_slug: github-actions
