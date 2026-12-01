@@ -2,6 +2,8 @@ package com.uber.nullaway.generics;
 
 import com.sun.source.tree.Tree;
 import com.sun.tools.javac.code.Type;
+import com.uber.nullaway.Config;
+import com.uber.nullaway.Nullness;
 import java.util.List;
 import java.util.Map;
 import javax.lang.model.element.Element;
@@ -38,15 +40,61 @@ public interface ConstraintSolver {
    * retain the original declaration for library-modeled bound nullability, even when a separate
    * inference problem treats the fresh variables as fixed types.
    *
-   * <p>Register each site once per inference problem. Constraint generation visits each call or
-   * method-reference tree once; separate inference problems use separate solvers.
+   * <p>Re-registering a site with the same declarations returns its existing fresh variables and
+   * retains all constraints. Passing different declarations fails verification. Supplied javac
+   * instantiations replace earlier entries; omitted entries leave earlier entries unchanged.
+   * Separate inference problems use separate solvers.
    *
    * @param site the tree whose type arguments are inferred
    * @param typeVariables the declared type variables inferred at {@code site}
+   * @param javacInstantiations javac's inferred type arguments, keyed by declared variable; any
+   *     variable may be omitted and then receives at most a {@link TopLevelOnly} result unless an
+   *     earlier registration supplied its instantiation. These types supply Java structure only;
+   *     their nullness annotations are not used to generate inference constraints.
    * @return a map from each declared type variable to its fresh type variable for {@code site}
    */
   Map<Element, Type.TypeVar> registerInferenceVariables(
-      Tree site, List<? extends Element> typeVariables);
+      Tree site, List<? extends Element> typeVariables, Map<Element, Type> javacInstantiations);
+
+  /** An inferred type argument for one variable at a call site. */
+  sealed interface InferredType permits Substitution, TopLevelOnly {
+    /** Returns NONNULL or NULLABLE for the type argument itself. */
+    Nullness topLevelNullness(Config config);
+  }
+
+  /**
+   * An inferred type, such as {@code List<@Nullable String>}, containing no inference variables.
+   */
+  record Substitution(Type type) implements InferredType {
+    @Override
+    public Nullness topLevelNullness(Config config) {
+      return GenericsUtils.isAnnotatedAsNullable(type, config)
+          ? Nullness.NULLABLE
+          : Nullness.NONNULL;
+    }
+  }
+
+  /**
+   * An inferred top-level nullness qualifier. Consumers retain the attributed type's nested
+   * structure, including annotations restored by {@link NestedTypeVarSubstitutionRepairVisitor}.
+   */
+  record TopLevelOnly(Nullness nullness) implements InferredType {
+    /**
+     * Accepts only type qualifiers, not dataflow states.
+     *
+     * @throws IllegalArgumentException if nullness is neither NONNULL nor NULLABLE
+     */
+    public TopLevelOnly {
+      if (nullness != Nullness.NONNULL && nullness != Nullness.NULLABLE) {
+        throw new IllegalArgumentException("Expected an inferred top-level nullness qualifier");
+      }
+    }
+
+    @Override
+    public Nullness topLevelNullness(Config config) {
+      return nullness;
+    }
+  }
 
   /**
    * Exception thrown when the constraints added to the solver are determined to be unsatisfiable.
@@ -85,7 +133,7 @@ public interface ConstraintSolver {
    * Add a subtype constraint between two types. Also constrains nested types appropriately (e.g.,
    * generic type parameters of the two types must have identical nullability). Inference variables
    * must appear in the types as the fresh type variables returned by {@link
-   * #registerInferenceVariables(Tree, List)}.
+   * #registerInferenceVariables(Tree, List, Map)}.
    *
    * @param subtype the subtype
    * @param supertype the supertype
@@ -97,17 +145,18 @@ public interface ConstraintSolver {
   void addSubtypeConstraint(Type subtype, Type supertype, boolean localVariableType)
       throws UnsatisfiableConstraintsException;
 
-  enum InferredNullability {
-    NONNULL,
-    NULLABLE
-  }
-
   /**
-   * Solve the constraints, returning a map from inference variables to their inferred nullability.
-   * The map only contains inference variables that appear in constraints.
+   * Returns an immutable map of inferred type arguments. Variables with neither top-level
+   * constraints nor supported type bounds are omitted.
    *
-   * @return a map from inference variables to their inferred nullability
-   * @throws UnsatisfiableConstraintsException if the constraints are determined to be unsatisfiable
+   * <p>A full substitution requires javac's instantiation to be a non-raw class or array type,
+   * including enclosing types, without wildcards, captures, or fixed type variables. A dependency
+   * cycle or disagreement at an invariant position, such as lower bounds {@code List<String>} and
+   * {@code List<@Nullable String>}, leaves only top-level nullability available. See {@link
+   * FullTypeBounds} for the resolution rules.
+   *
+   * @return inferred type arguments keyed by call-specific inference variables
+   * @throws UnsatisfiableConstraintsException if top-level constraints are unsatisfiable
    */
-  Map<InferenceVariable, InferredNullability> solve() throws UnsatisfiableConstraintsException;
+  Map<InferenceVariable, InferredType> solve() throws UnsatisfiableConstraintsException;
 }
