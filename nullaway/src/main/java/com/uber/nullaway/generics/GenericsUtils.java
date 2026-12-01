@@ -8,6 +8,7 @@ import com.google.errorprone.suppliers.Supplier;
 import com.google.errorprone.suppliers.Suppliers;
 import com.google.errorprone.util.ASTHelpers;
 import com.sun.source.tree.MemberReferenceTree;
+import com.sun.tools.javac.code.Attribute;
 import com.sun.tools.javac.code.BoundKind;
 import com.sun.tools.javac.code.Symbol;
 import com.sun.tools.javac.code.Symtab;
@@ -385,6 +386,22 @@ public class GenericsUtils {
           upperBound, GenericsChecks.getSyntheticNullableAnnotType(state));
     }
     return upperBound;
+  }
+
+  /**
+   * Whether {@code type} is {@code @Nullable} at its top level by an annotation NullAway added
+   * rather than one written in the source, as {@link
+   * #applyDeclarationUpperBoundNullabilityIfApplicable} adds to the upper bound of a type variable
+   * of unannotated code that carries no nullness annotation of its own.
+   */
+  static boolean hasSyntheticNullable(Type type, VisitorState state) {
+    Symbol.TypeSymbol synthetic = GenericsChecks.getSyntheticNullableAnnotType(state).tsym;
+    for (Attribute.TypeCompound annotation : type.getAnnotationMirrors()) {
+      if (annotation.type.tsym.equals(synthetic)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private static boolean hasNullnessAnnotation(Type type, Config config) {

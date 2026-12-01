@@ -266,9 +266,9 @@ public class NoteTests extends MismatchMessageTestBase {
   }
 
   // SubBox and SubSubBox bound T by a non-null Object, while the check compares the @Nullable
-  // bound of Box and reports a false positive (#2206), so CAPTURED_IN_A_SUBCLASS and
-  // CAPTURED_TWO_SUBCLASSES_DOWN get no note, as a note naming their own T would contradict the
-  // first line.
+  // bound of Box and reports a false positive (#2206). CAPTURED_IN_A_SUBCLASS and
+  // CAPTURED_TWO_SUBCLASSES_DOWN get no note, since it would attribute the bound the check compared
+  // to a T that declares another.
   @Test
   public void aCapturedWildcardNamesTheTypeParameterOnlyWhereItInstantiatesIt() {
     assertMessages(
@@ -280,7 +280,7 @@ public class NoteTests extends MismatchMessageTestBase {
                                ^^^^^^^^^^^^
                 target: Legacy<? extends Object>
                                          ^^^^^^
-                note: capture of ? is the captured type argument for T of Legacy, whose upper bound is @Nullable Object (JLS 5.1.10), and Legacy is unannotated
+                note: capture of ? is the captured type argument for T of Legacy, whose upper bound is @Nullable Object (JLS 5.1.10); the bound is @Nullable because Legacy is unannotated
             """,
             "CAPTURED_IN_A_SUBCLASS",
             """
@@ -334,6 +334,24 @@ public class NoteTests extends MismatchMessageTestBase {
                                           ^^^^^^^^^^^^
                 target: Map<?, ? extends List<?>>
                                          ^^^^^^^
+            """,
+            "SUBSTITUTED_WITH_A_BOUND_ON_A_METHOD_TYPE_VARIABLE",
+            """
+            incompatible nullability in type argument for V of Map -> upper bound of wildcard: source has @Nullable List<U> where target requires List<?>
+                source: Map<U, capture of ?>
+                               ^^^^^^^^^^^^
+                target: Map<?, ? extends List<?>>
+                                         ^^^^^^^
+                note: capture of ? is a captured wildcard whose upper bound is @Nullable List<U> (JLS 5.1.10)
+            """,
+            "SUBSTITUTED_WITH_A_BOUND_ON_A_TYPE_VARIABLE_OF_A_CLASS_NOT_PRINTED",
+            """
+            incompatible nullability in type argument for V of Map -> upper bound of wildcard: source has @Nullable List<V> where target requires List<?>
+                source: Map<V, capture of ?>
+                               ^^^^^^^^^^^^
+                target: Map<?, ? extends List<?>>
+                                         ^^^^^^^
+                note: capture of ? is a captured wildcard whose upper bound is @Nullable List<V> (JLS 5.1.10)
             """,
             "EARLIER_VIEW",
             """
@@ -421,6 +439,16 @@ public class NoteTests extends MismatchMessageTestBase {
           // BUG: Diagnostic matches: SUBSTITUTED_WITH_A_BOUND_ON_ANOTHER_CAPTURE
           takeMapOfLists(toMap(makeDep()));
         }
+        <U> void substitutedWithABoundOnAMethodTypeVariable(Dep<U, ?> d) {
+          // BUG: Diagnostic matches: SUBSTITUTED_WITH_A_BOUND_ON_A_METHOD_TYPE_VARIABLE
+          takeMapOfLists(toMap(d));
+        }
+        static class Host<V> {
+          void substitutedWithABoundOnATypeVariableOfAClassNotPrinted(Dep<V, ?> d) {
+            // BUG: Diagnostic matches: SUBSTITUTED_WITH_A_BOUND_ON_A_TYPE_VARIABLE_OF_A_CLASS_NOT_PRINTED
+            takeMapOfLists(toMap(d));
+          }
+        }
         static void takeCollection(Collection<? extends Object> c) {}
         void substitutedAfterAnEarlierView(List<?> l) {
           // BUG: Diagnostic matches: EARLIER_VIEW
@@ -432,54 +460,189 @@ public class NoteTests extends MismatchMessageTestBase {
   }
 
   @Test
-  public void aNoteSaysTheClassOfTheTypeParameterItNamesIsUnannotatedForEveryKindOfWildcard() {
+  public void aNoteSaysTheBoundIsNullableBecauseTheClassWhoseBoundTheCheckComparedIsUnannotated() {
     assertMessages(
-        Map.of(
-            "UNBOUNDED",
-            """
-            incompatible nullability in type argument for T of Legacy -> upper bound of wildcard: source has @Nullable Object where target requires Object
-                source: Legacy<?>
-                               ^
-                target: Legacy<? extends Object>
-                                         ^^^^^^
-                note: the unbounded wildcard ? in Legacy<?> has the upper bound of type parameter T of Legacy, which is @Nullable Object (JLS 5.1.10), and Legacy is unannotated
-            """,
-            "UNBOUNDED_IN_AN_ASSIGNMENT",
-            """
-            incompatible nullability in type argument for T of Legacy -> upper bound of wildcard: source has @Nullable Object where target requires Object
-                source: Legacy<?>
-                               ^
-                target: Legacy<? extends Object>
-                                         ^^^^^^
-                note: the unbounded wildcard ? in Legacy<?> has the upper bound of type parameter T of Legacy, which is @Nullable Object (JLS 5.1.10), and Legacy is unannotated
-            """,
-            "SUPER_BOUNDED",
-            """
-            incompatible nullability in type argument for T of Legacy -> upper bound of wildcard: source has @Nullable Object where target requires Object
-                source: Legacy<? super String>
-                               ^^^^^^^^^^^^^^
-                target: Legacy<? extends Object>
-                                         ^^^^^^
-                note: the wildcard ? super String in Legacy<? super String> has no upper bound of its own; its upper bound is the bound of type parameter T of Legacy, which is @Nullable Object (JLS 5.1.10), and Legacy is unannotated
-            """,
-            "CAPTURED",
-            """
-            incompatible nullability in type argument for T of Legacy -> upper bound of wildcard: source has @Nullable Object where target requires Object
-                source: Legacy<capture of ?>
-                               ^^^^^^^^^^^^
-                target: Legacy<? extends Object>
-                                         ^^^^^^
-                note: capture of ? is the captured type argument for T of Legacy, whose upper bound is @Nullable Object (JLS 5.1.10), and Legacy is unannotated
-            """,
-            "ANNOTATED",
-            """
-            incompatible nullability in type argument for T of Box -> upper bound of wildcard: source has @Nullable Object where target requires Object
-                source: Box<?>
-                            ^
-                target: Box<? extends Object>
-                                      ^^^^^^
-                note: the unbounded wildcard ? in Box<?> has the upper bound of type parameter T of Box, which is @Nullable Object (JLS 5.1.10)
-            """),
+        Map.ofEntries(
+            Map.entry(
+                "UNANNOTATED_SUBCLASS_OF_AN_ANNOTATED_CLASS",
+                """
+                incompatible nullability in type argument for T of Box -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                    source: LegacySub<?>
+                                      ^
+                    target: Box<? extends Object>
+                                          ^^^^^^
+                    note: the unbounded wildcard ? in LegacySub<?> has the upper bound of type parameter T of LegacySub, which is @Nullable Object (JLS 5.1.10)
+                """),
+            Map.entry(
+                "CAPTURED_IN_AN_UNANNOTATED_SUBCLASS_OF_AN_ANNOTATED_CLASS",
+                """
+                incompatible nullability in type argument for T of Box -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                    source: LegacySub<capture of ?>
+                                      ^^^^^^^^^^^^
+                    target: Box<? extends Object>
+                                          ^^^^^^
+                    note: capture of ? is the captured type argument for T of LegacySub, whose upper bound is @Nullable Object (JLS 5.1.10)
+                """),
+            Map.entry(
+                "UNANNOTATED_SUBCLASS_WITH_A_PARAMETERIZED_BOUND",
+                """
+                incompatible nullability in type argument for T of ListBox -> upper bound of wildcard: source has @Nullable List<String> where target requires List<String>
+                    source: LegacyListSub<?>
+                                          ^
+                    target: ListBox<? extends List<String>>
+                                              ^^^^^^^^^^^^
+                    note: the unbounded wildcard ? in LegacyListSub<?> has the upper bound of type parameter T of LegacyListSub, which is @Nullable List<String> (JLS 5.1.10)
+                """),
+            Map.entry(
+                "ANNOTATED_SUBCLASS_OF_AN_UNANNOTATED_CLASS",
+                """
+                incompatible nullability in type argument for T of Legacy -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                    source: NullableSub<?>
+                                        ^
+                    target: Legacy<? extends Object>
+                                             ^^^^^^
+                    note: the unbounded wildcard ? in NullableSub<?> has the upper bound of type parameter T of NullableSub, which is @Nullable Object (JLS 5.1.10)
+                """),
+            Map.entry(
+                "UNANNOTATED_SUBCLASS_OF_AN_UNANNOTATED_CLASS",
+                """
+                incompatible nullability in type argument for T of Legacy -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                    source: LegacySubOfLegacy<?>
+                                              ^
+                    target: Legacy<? extends Object>
+                                             ^^^^^^
+                    note: the unbounded wildcard ? in LegacySubOfLegacy<?> has the upper bound of type parameter T of LegacySubOfLegacy, which is @Nullable Object (JLS 5.1.10); the bound is @Nullable because Legacy is unannotated
+                """),
+            Map.entry(
+                "UNANNOTATED_CLASS_WITH_AN_EXPLICITLY_NULLABLE_BOUND",
+                """
+                incompatible nullability in type argument for T of ExplicitLegacy -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                    source: ExplicitLegacy<?>
+                                           ^
+                    target: ExplicitLegacy<? extends Object>
+                                                     ^^^^^^
+                    note: the unbounded wildcard ? in ExplicitLegacy<?> has the upper bound of type parameter T of ExplicitLegacy, which is @Nullable Object (JLS 5.1.10)
+                """),
+            Map.entry(
+                "UNANNOTATED_SUBCLASS_WITH_AN_EXPLICITLY_NULLABLE_BOUND",
+                """
+                incompatible nullability in type argument for T of Legacy -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                    source: ExplicitLegacySub<?>
+                                              ^
+                    target: Legacy<? extends Object>
+                                             ^^^^^^
+                    note: the unbounded wildcard ? in ExplicitLegacySub<?> has the upper bound of type parameter T of ExplicitLegacySub, which is @Nullable Object (JLS 5.1.10)
+                """),
+            Map.entry(
+                "UNANNOTATED_CLASS_WITH_AN_IMPLICITLY_NULLABLE_INNER_CLASS_BOUND",
+                """
+                incompatible nullability in type argument for T of InnerLegacy -> upper bound of wildcard: source has Outer.@Nullable Inner where target requires Outer.Inner
+                    source: InnerLegacy<?>
+                                        ^
+                    target: InnerLegacy<? extends Outer.Inner>
+                                                  ^^^^^^^^^^^
+                    note: the unbounded wildcard ? in InnerLegacy<?> has the upper bound of type parameter T of InnerLegacy, which is Outer.@Nullable Inner (JLS 5.1.10); the bound is @Nullable because InnerLegacy is unannotated
+                """),
+            Map.entry(
+                "UNANNOTATED_CLASS_WITH_A_BOUND_ON_A_NULLABLE_TYPE_ARGUMENT",
+                """
+                incompatible nullability in type argument for B of DepLegacy -> upper bound of wildcard: source has @Nullable String where target requires Object
+                    source: DepLegacy<@Nullable String, capture of ?>
+                                                        ^^^^^^^^^^^^
+                    target: DepLegacy<?, ? extends Object>
+                                                   ^^^^^^
+                    note: capture of ? is the captured type argument for B of DepLegacy, whose upper bound is @Nullable String (JLS 5.1.10)
+                """),
+            Map.entry(
+                "UNANNOTATED_CLASS_WITH_A_BOUND_IN_A_GENERIC_ENCLOSING_TYPE",
+                """
+                incompatible nullability in type argument for T of GenericInnerLegacy -> upper bound of wildcard: source has GenericOuter<String>.@Nullable Inner where target requires GenericOuter<String>.Inner
+                    source: GenericInnerLegacy<?>
+                                               ^
+                    target: GenericInnerLegacy<? extends GenericOuter<String>.Inner>
+                                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    note: the unbounded wildcard ? in GenericInnerLegacy<?> has the upper bound of type parameter T of GenericInnerLegacy, which is GenericOuter<String>.@Nullable Inner (JLS 5.1.10); the bound is @Nullable because GenericInnerLegacy is unannotated
+                """),
+            Map.entry(
+                "UNANNOTATED_CLASS_WITH_A_NON_NULL_BOUND",
+                """
+                incompatible nullability in type argument for T of NonNullLegacy -> upper bound of wildcard -> type argument for E of List: source has @Nullable String where target requires String
+                    source: NonNullLegacy<?>
+                                          ^
+                    target: NonNullLegacy<? extends List<String>>
+                                                         ^^^^^^
+                    note: the unbounded wildcard ? in NonNullLegacy<?> has the upper bound of type parameter T of NonNullLegacy, which is List<@Nullable String> (JLS 5.1.10)
+                """),
+            Map.entry(
+                "UNBOUNDED",
+                """
+                incompatible nullability in type argument for T of Legacy -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                    source: Legacy<?>
+                                   ^
+                    target: Legacy<? extends Object>
+                                             ^^^^^^
+                    note: the unbounded wildcard ? in Legacy<?> has the upper bound of type parameter T of Legacy, which is @Nullable Object (JLS 5.1.10); the bound is @Nullable because Legacy is unannotated
+                """),
+            Map.entry(
+                "UNBOUNDED_IN_AN_ASSIGNMENT",
+                """
+                incompatible nullability in type argument for T of Legacy -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                    source: Legacy<?>
+                                   ^
+                    target: Legacy<? extends Object>
+                                             ^^^^^^
+                    note: the unbounded wildcard ? in Legacy<?> has the upper bound of type parameter T of Legacy, which is @Nullable Object (JLS 5.1.10); the bound is @Nullable because Legacy is unannotated
+                """),
+            Map.entry(
+                "SUPER_BOUNDED",
+                """
+                incompatible nullability in type argument for T of Legacy -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                    source: Legacy<? super String>
+                                   ^^^^^^^^^^^^^^
+                    target: Legacy<? extends Object>
+                                             ^^^^^^
+                    note: the wildcard ? super String in Legacy<? super String> has no upper bound of its own; its upper bound is the bound of type parameter T of Legacy, which is @Nullable Object (JLS 5.1.10); the bound is @Nullable because Legacy is unannotated
+                """),
+            Map.entry(
+                "CAPTURED",
+                """
+                incompatible nullability in type argument for T of Legacy -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                    source: Legacy<capture of ?>
+                                   ^^^^^^^^^^^^
+                    target: Legacy<? extends Object>
+                                             ^^^^^^
+                    note: capture of ? is the captured type argument for T of Legacy, whose upper bound is @Nullable Object (JLS 5.1.10); the bound is @Nullable because Legacy is unannotated
+                """),
+            Map.entry(
+                "UNANNOTATED_CLASS_DIFFERING_BELOW_ITS_IMPLICITLY_NULLABLE_BOUND",
+                """
+                incompatible nullability in type argument for T of NestedLegacy -> upper bound of wildcard -> type argument for E of List: source has @Nullable String where target requires String
+                    source: NestedLegacy<?>
+                                         ^
+                    target: NestedLegacy<? extends @Nullable List<String>>
+                                                                  ^^^^^^
+                    note: the unbounded wildcard ? in NestedLegacy<?> has the upper bound of type parameter T of NestedLegacy, which is @Nullable List<@Nullable String> (JLS 5.1.10)
+                """),
+            Map.entry(
+                "CAPTURED_IN_AN_UNANNOTATED_CLASS_DIFFERING_BELOW_ITS_IMPLICITLY_NULLABLE_BOUND",
+                """
+                incompatible nullability in type argument for T of NestedLegacy -> upper bound of wildcard -> type argument for E of List: source has @Nullable String where target requires String
+                    source: NestedLegacy<capture of ?>
+                                         ^^^^^^^^^^^^
+                    target: NestedLegacy<? extends @Nullable List<String>>
+                                                                  ^^^^^^
+                    note: capture of ? is the captured type argument for T of NestedLegacy, whose upper bound is @Nullable List<@Nullable String> (JLS 5.1.10)
+                """),
+            Map.entry(
+                "ANNOTATED",
+                """
+                incompatible nullability in type argument for T of Box -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                    source: Box<?>
+                                ^
+                    target: Box<? extends Object>
+                                          ^^^^^^
+                    note: the unbounded wildcard ? in Box<?> has the upper bound of type parameter T of Box, which is @Nullable Object (JLS 5.1.10)
+                """)),
         """
         @NullUnmarked
         static class Legacy<T> {}
@@ -510,6 +673,105 @@ public class NoteTests extends MismatchMessageTestBase {
         void annotated(Box<?> b) {
           // BUG: Diagnostic matches: ANNOTATED
           takeBox(b);
+        }
+        @NullUnmarked
+        static class LegacySub<T> extends Box<T> {}
+        void unannotatedSubclassOfAnAnnotatedClass(LegacySub<?> s) {
+          // BUG: Diagnostic matches: UNANNOTATED_SUBCLASS_OF_AN_ANNOTATED_CLASS
+          takeBox(s);
+        }
+        @NullUnmarked
+        static LegacySub<?> makeLegacySub() {
+          throw new RuntimeException();
+        }
+        void capturedInAnUnannotatedSubclassOfAnAnnotatedClass() {
+          // BUG: Diagnostic matches: CAPTURED_IN_AN_UNANNOTATED_SUBCLASS_OF_AN_ANNOTATED_CLASS
+          takeBox(makeLegacySub());
+        }
+        static class ListBox<T extends @Nullable List<String>> {}
+        @NullUnmarked
+        static class LegacyListSub<T extends List<String>> extends ListBox<T> {}
+        static void takeListBox(ListBox<? extends List<String>> b) {}
+        void unannotatedSubclassWithAParameterizedBound(LegacyListSub<?> s) {
+          // BUG: Diagnostic matches: UNANNOTATED_SUBCLASS_WITH_A_PARAMETERIZED_BOUND
+          takeListBox(s);
+        }
+        static class NullableSub<T extends @Nullable Object> extends Legacy<T> {}
+        void annotatedSubclassOfAnUnannotatedClass(NullableSub<?> s) {
+          // BUG: Diagnostic matches: ANNOTATED_SUBCLASS_OF_AN_UNANNOTATED_CLASS
+          takeLegacy(s);
+        }
+        @NullUnmarked
+        static class LegacySubOfLegacy<T> extends Legacy<T> {}
+        @NullUnmarked
+        static class NonNullLegacy<T extends @NonNull List<@Nullable String>> {}
+        static void takeNonNullLegacy(NonNullLegacy<? extends List<String>> l) {}
+        @NullUnmarked
+        static class ExplicitLegacy<T extends @Nullable Object> {}
+        static void takeExplicitLegacy(ExplicitLegacy<? extends Object> l) {}
+        void unannotatedClassWithAnExplicitlyNullableBound(ExplicitLegacy<?> l) {
+          // BUG: Diagnostic matches: UNANNOTATED_CLASS_WITH_AN_EXPLICITLY_NULLABLE_BOUND
+          takeExplicitLegacy(l);
+        }
+        @NullUnmarked
+        static class ExplicitLegacySub<T extends @Nullable Object> extends Legacy<T> {}
+        void unannotatedSubclassWithAnExplicitlyNullableBound(ExplicitLegacySub<?> s) {
+          // BUG: Diagnostic matches: UNANNOTATED_SUBCLASS_WITH_AN_EXPLICITLY_NULLABLE_BOUND
+          takeLegacy(s);
+        }
+        static class Outer {
+          class Inner {}
+        }
+        @NullUnmarked
+        static class InnerLegacy<T extends Outer.Inner> {}
+        static void takeInnerLegacy(InnerLegacy<? extends Outer.Inner> l) {}
+        void unannotatedClassWithAnImplicitlyNullableInnerClassBound(InnerLegacy<?> l) {
+          // BUG: Diagnostic matches: UNANNOTATED_CLASS_WITH_AN_IMPLICITLY_NULLABLE_INNER_CLASS_BOUND
+          takeInnerLegacy(l);
+        }
+        @NullUnmarked
+        static class DepLegacy<A, B extends A> {}
+        static DepLegacy<@Nullable String, ?> makeDepLegacy() {
+          throw new RuntimeException();
+        }
+        static void takeDepLegacy(DepLegacy<?, ? extends Object> d) {}
+        void unannotatedClassWithABoundOnANullableTypeArgument() {
+          // BUG: Diagnostic matches: UNANNOTATED_CLASS_WITH_A_BOUND_ON_A_NULLABLE_TYPE_ARGUMENT
+          takeDepLegacy(makeDepLegacy());
+        }
+        static class GenericOuter<X> {
+          class Inner {}
+        }
+        @NullUnmarked
+        static class GenericInnerLegacy<T extends GenericOuter<String>.Inner> {}
+        static void takeGenericInnerLegacy(
+            GenericInnerLegacy<? extends GenericOuter<String>.Inner> l) {}
+        void unannotatedClassWithABoundInAGenericEnclosingType(GenericInnerLegacy<?> l) {
+          // BUG: Diagnostic matches: UNANNOTATED_CLASS_WITH_A_BOUND_IN_A_GENERIC_ENCLOSING_TYPE
+          takeGenericInnerLegacy(l);
+        }
+        void unannotatedClassWithANonNullBound(NonNullLegacy<?> l) {
+          // BUG: Diagnostic matches: UNANNOTATED_CLASS_WITH_A_NON_NULL_BOUND
+          takeNonNullLegacy(l);
+        }
+        void unannotatedSubclassOfAnUnannotatedClass(LegacySubOfLegacy<?> s) {
+          // BUG: Diagnostic matches: UNANNOTATED_SUBCLASS_OF_AN_UNANNOTATED_CLASS
+          takeLegacy(s);
+        }
+        @NullUnmarked
+        static class NestedLegacy<T extends List<@Nullable String>> {}
+        @NullUnmarked
+        static NestedLegacy<?> makeNestedLegacy() {
+          throw new RuntimeException();
+        }
+        static void takeNestedLegacy(NestedLegacy<? extends @Nullable List<String>> l) {}
+        void unannotatedClassDifferingBelowItsImplicitlyNullableBound(NestedLegacy<?> l) {
+          // BUG: Diagnostic matches: UNANNOTATED_CLASS_DIFFERING_BELOW_ITS_IMPLICITLY_NULLABLE_BOUND
+          takeNestedLegacy(l);
+        }
+        void capturedInAnUnannotatedClassDifferingBelowItsImplicitlyNullableBound() {
+          // BUG: Diagnostic matches: CAPTURED_IN_AN_UNANNOTATED_CLASS_DIFFERING_BELOW_ITS_IMPLICITLY_NULLABLE_BOUND
+          takeNestedLegacy(makeNestedLegacy());
         }
         """);
   }
@@ -759,101 +1021,157 @@ public class NoteTests extends MismatchMessageTestBase {
         """);
   }
 
-  // The check views SubL<?> as Base, where U is @Nullable, and reports a false positive (#2206); a
-  // note giving the bound T of SubL declares would contradict the first line.
-  // NO_NOTE_BELOW_AN_ENCLOSING_TYPE_OF_A_SUBCLASS_BOUND pins a known gap: the bound TopNested,
-  // viewed as Nested, does hold @Nullable String at X, but the walk to the note takes the enclosing
-  // type of TopNested itself, which has none, so no note is printed (#2224).
+  // The check views SubL<?> as Base and compares the @Nullable bound of U, so it reports a false
+  // positive (#2206). There is a note naming the holder's own type parameter only where its bound
+  // prints as the compared bound does at every node, once the compared class's type parameters are
+  // replaced by the type arguments the holder's class passes to it.
+  // A subtype of the compared bound with the same nullness, such as @Nullable List<String> for
+  // @Nullable Object, gets no note, so TopSub, whose bound TopNested hides the @Nullable type
+  // argument of Enclosing, gets none either (#2224).
   @Test
   public void aHolderNoteIsPrintedOnlyWhereItsBoundHasTheNullnessTheCheckCompared() {
     assertMessages(
-        Map.of(
-            "SUBCLASS_BOUND_IS_NON_NULL",
-            """
-            incompatible nullability in type argument for U of Base -> upper bound of wildcard: source has @Nullable Object where target requires List<String>
-                source: SubL<?>
-                             ^
-                target: Base<? extends List<String>>
-                                       ^^^^^^^^^^^^
-            """,
-            "SUBCLASS_BOUND_INSIDE_A_LIST",
-            """
-            incompatible nullability in type argument for U of Base -> upper bound of wildcard -> type argument for E of List -> upper bound of wildcard: source has @Nullable Object where target requires Object
-                source: SubW<?>
-                             ^
-                target: Base<? extends List<? extends Object>>
-                                                      ^^^^^^
-            """,
-            "BOUND_HOLDS_A_WILDCARD",
-            """
-            incompatible nullability in type argument for T of Wild -> upper bound of wildcard -> type argument for E of List -> upper bound of wildcard: source has @Nullable Object where target requires Object
-                source: Wild<?>
-                             ^
-                target: Wild<? extends List<? extends Object>>
-                                                      ^^^^^^
-                note: the unbounded wildcard ? in Wild<?> has the upper bound of type parameter T of Wild, which is List<?> (JLS 5.1.10)
-            """,
-            "BOUND_HOLDS_AN_ARRAY",
-            """
-            incompatible nullability in type argument for T of Arr -> upper bound of wildcard -> type argument for E of List -> component type -> type argument for E of List: source has @Nullable String where target requires String
-                source: Arr<?>
-                            ^
-                target: Arr<? extends List<List<String> []>>
-                                                ^^^^^^
-                note: the unbounded wildcard ? in Arr<?> has the upper bound of type parameter T of Arr, which is List<List<@Nullable String> []> (JLS 5.1.10)
-            """,
-            "BOUND_HOLDS_A_LOWER_BOUND",
-            """
-            incompatible nullability in type argument for T of Low -> upper bound of wildcard -> type argument for E of List -> lower bound of wildcard: source has String where target requires a supertype of @Nullable String
-                source: Low<?>
-                            ^
-                target: Low<? extends List<? super @Nullable String>>
-                                                   ^^^^^^^^^^^^^^^^
-                note: the unbounded wildcard ? in Low<?> has the upper bound of type parameter T of Low, which is List<? super String> (JLS 5.1.10)
-            """,
-            "BOUND_HOLDS_AN_INNER_CLASS",
-            """
-            incompatible nullability in type argument for T of In -> upper bound of wildcard -> enclosing type -> type argument for E of Outer: source has @Nullable String where target requires String
-                source: In<?>
-                           ^
-                target: In<? extends Test.Outer<String>.Inner>
-                                                ^^^^^^
-                note: the unbounded wildcard ? in In<?> has the upper bound of type parameter T of In, which is Test.Outer<@Nullable String>.Inner (JLS 5.1.10)
-            """,
-            "BOUND_IS_A_SUBCLASS_OF_THE_COMPARED_CLASS",
-            """
-            incompatible nullability in type argument for U of Coll -> upper bound of wildcard -> type argument for V of Map: source has @Nullable String where target requires String
-                source: SubColl<?>
+        Map.ofEntries(
+            Map.entry(
+                "SUBCLASS_BOUND_IS_NON_NULL",
+                """
+                incompatible nullability in type argument for U of Base -> upper bound of wildcard: source has @Nullable Object where target requires List<String>
+                    source: SubL<?>
+                                 ^
+                    target: Base<? extends List<String>>
+                                           ^^^^^^^^^^^^
+                """),
+            Map.entry(
+                "SUBCLASS_BOUND_INSIDE_A_LIST",
+                """
+                incompatible nullability in type argument for U of Base -> upper bound of wildcard -> type argument for E of List -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                    source: SubW<?>
+                                 ^
+                    target: Base<? extends List<? extends Object>>
+                                                          ^^^^^^
+                """),
+            Map.entry(
+                "BOUND_HOLDS_A_WILDCARD",
+                """
+                incompatible nullability in type argument for T of Wild -> upper bound of wildcard -> type argument for E of List -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                    source: Wild<?>
+                                 ^
+                    target: Wild<? extends List<? extends Object>>
+                                                          ^^^^^^
+                    note: the unbounded wildcard ? in Wild<?> has the upper bound of type parameter T of Wild, which is List<?> (JLS 5.1.10)
+                """),
+            Map.entry(
+                "BOUND_HOLDS_AN_ARRAY",
+                """
+                incompatible nullability in type argument for T of Arr -> upper bound of wildcard -> type argument for E of List -> component type -> type argument for E of List: source has @Nullable String where target requires String
+                    source: Arr<?>
                                 ^
-                target: Coll<? extends Map<String, String>>
-                                                   ^^^^^^
-                note: the unbounded wildcard ? in SubColl<?> has the upper bound of type parameter T of SubColl, which is Reversed<@Nullable String, String> (JLS 5.1.10)
-            """,
-            "SUBCLASS_BOUND_STATES_A_TYPE_ARGUMENT",
-            """
-            incompatible nullability in type argument for U of Wide -> upper bound of wildcard -> type argument for E of List -> upper bound of wildcard: source has @Nullable Object where target requires Object
-                source: Narrow<?>
+                    target: Arr<? extends List<List<String> []>>
+                                                    ^^^^^^
+                    note: the unbounded wildcard ? in Arr<?> has the upper bound of type parameter T of Arr, which is List<List<@Nullable String> []> (JLS 5.1.10)
+                """),
+            Map.entry(
+                "BOUND_HOLDS_A_LOWER_BOUND",
+                """
+                incompatible nullability in type argument for T of Low -> upper bound of wildcard -> type argument for E of List -> lower bound of wildcard: source has String where target requires a supertype of @Nullable String
+                    source: Low<?>
+                                ^
+                    target: Low<? extends List<? super @Nullable String>>
+                                                       ^^^^^^^^^^^^^^^^
+                    note: the unbounded wildcard ? in Low<?> has the upper bound of type parameter T of Low, which is List<? super String> (JLS 5.1.10)
+                """),
+            Map.entry(
+                "BOUND_HOLDS_AN_INNER_CLASS",
+                """
+                incompatible nullability in type argument for T of In -> upper bound of wildcard -> enclosing type -> type argument for E of Outer: source has @Nullable String where target requires String
+                    source: In<?>
                                ^
-                target: Wide<? extends List<? extends Object>>
-                                                      ^^^^^^
-            """,
-            "SUBCLASS_BOUND_IS_NULLABLE",
-            """
-            incompatible nullability in type argument for U of Base -> upper bound of wildcard: source has @Nullable Object where target requires Object
-                source: Sub<?>
-                            ^
-                target: Base<? extends Object>
-                                       ^^^^^^
-                note: the unbounded wildcard ? in Sub<?> has the upper bound of type parameter T of Sub, which is @Nullable Object (JLS 5.1.10)
-            """,
-            "NO_NOTE_BELOW_AN_ENCLOSING_TYPE_OF_A_SUBCLASS_BOUND",
-            """
-            incompatible nullability in type argument for T of Holder -> upper bound of wildcard -> enclosing type -> type argument for X of Enclosing: source has @Nullable String where target requires String
-                source: TopSub<?>
-                               ^
-                target: Holder<? extends Enclosing<String>.Nested<String>>
-                                                   ^^^^^^
-            """),
+                    target: In<? extends Test.Outer<String>.Inner>
+                                                    ^^^^^^
+                    note: the unbounded wildcard ? in In<?> has the upper bound of type parameter T of In, which is Test.Outer<@Nullable String>.Inner (JLS 5.1.10)
+                """),
+            Map.entry(
+                "BOUND_IS_A_SUBCLASS_OF_THE_COMPARED_CLASS",
+                """
+                incompatible nullability in type argument for U of Coll -> upper bound of wildcard -> type argument for V of Map: source has @Nullable String where target requires String
+                    source: SubColl<?>
+                                    ^
+                    target: Coll<? extends Map<String, String>>
+                                                       ^^^^^^
+                """),
+            Map.entry(
+                "SUBCLASS_BOUND_STATES_A_TYPE_ARGUMENT",
+                """
+                incompatible nullability in type argument for U of Wide -> upper bound of wildcard -> type argument for E of List -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                    source: Narrow<?>
+                                   ^
+                    target: Wide<? extends List<? extends Object>>
+                                                          ^^^^^^
+                """),
+            Map.entry(
+                "SUBCLASS_BOUND_IS_A_SUBTYPE_WITH_THE_SAME_NULLNESS",
+                """
+                incompatible nullability in type argument for U of Base -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                    source: NullableListSub<?>
+                                            ^
+                    target: Base<? extends Object>
+                                           ^^^^^^
+                """),
+            Map.entry(
+                "SUBCLASS_TWO_LEVELS_DOWN_BOUND_IS_A_SUBTYPE_WITH_THE_SAME_NULLNESS",
+                """
+                incompatible nullability in type argument for U of Base -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                    source: NullableListSubSub<?>
+                                               ^
+                    target: Base<? extends Object>
+                                           ^^^^^^
+                """),
+            Map.entry(
+                "SUPER_BOUNDED_IN_A_SUBCLASS_WHOSE_BOUND_IS_A_SUBTYPE",
+                """
+                incompatible nullability in type argument for U of Base -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                    source: NullableListSub<? super ArrayList<String>>
+                                            ^^^^^^^^^^^^^^^^^^^^^^^^^
+                    target: Base<? extends Object>
+                                           ^^^^^^
+                """),
+            Map.entry(
+                "SUBCLASS_BOUND_IS_A_SUBCLASS_OF_AN_INNER_CLASS_BOUND",
+                """
+                incompatible nullability in type argument for T of InnerBase -> upper bound of wildcard: source has InnerOuter.@Nullable Inner where target requires InnerOuter.Inner
+                    source: InnerSub<?>
+                                     ^
+                    target: InnerBase<? extends InnerOuter.Inner>
+                                                ^^^^^^^^^^^^^^^^
+                """),
+            Map.entry(
+                "SUBCLASS_BOUND_DIFFERS_IN_A_NESTED_ANNOTATION",
+                """
+                incompatible nullability in type argument for M of MapBase -> upper bound of wildcard: source has @Nullable Map<@Nullable String, String> where target requires Object
+                    source: MapSub<?>
+                                   ^
+                    target: MapBase<? extends Object>
+                                              ^^^^^^
+                """),
+            Map.entry(
+                "SUBCLASS_BOUND_IS_NULLABLE",
+                """
+                incompatible nullability in type argument for U of Base -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                    source: Sub<?>
+                                ^
+                    target: Base<? extends Object>
+                                           ^^^^^^
+                    note: the unbounded wildcard ? in Sub<?> has the upper bound of type parameter T of Sub, which is @Nullable Object (JLS 5.1.10)
+                """),
+            Map.entry(
+                "SUBCLASS_BOUND_IS_A_SUBCLASS_OF_THE_COMPARED_BOUND",
+                """
+                incompatible nullability in type argument for T of Holder -> upper bound of wildcard -> enclosing type -> type argument for X of Enclosing: source has @Nullable String where target requires String
+                    source: TopSub<?>
+                                   ^
+                    target: Holder<? extends Enclosing<String>.Nested<String>>
+                                                       ^^^^^^
+                """)),
         """
         static class Base<U extends @Nullable Object> {}
         static class SubL<T extends List<String>> extends Base<T> {}
@@ -913,6 +1231,42 @@ public class NoteTests extends MismatchMessageTestBase {
           // BUG: Diagnostic matches: SUBCLASS_BOUND_IS_NULLABLE
           takeNonNull(s);
         }
+        static class NullableListSub<T extends @Nullable List<String>> extends Base<T> {}
+        static class NullableListSubSub<T extends @Nullable List<String>> extends NullableListSub<T> {}
+        void subclassBoundIsASubtypeWithTheSameNullness(NullableListSub<?> s) {
+          // BUG: Diagnostic matches: SUBCLASS_BOUND_IS_A_SUBTYPE_WITH_THE_SAME_NULLNESS
+          takeNonNull(s);
+        }
+        void subclassTwoLevelsDownBoundIsASubtypeWithTheSameNullness(NullableListSubSub<?> s) {
+          // BUG: Diagnostic matches: SUBCLASS_TWO_LEVELS_DOWN_BOUND_IS_A_SUBTYPE_WITH_THE_SAME_NULLNESS
+          takeNonNull(s);
+        }
+        void superBoundedInASubclassWhoseBoundIsASubtype(NullableListSub<? super ArrayList<String>> s) {
+          // BUG: Diagnostic matches: SUPER_BOUNDED_IN_A_SUBCLASS_WHOSE_BOUND_IS_A_SUBTYPE
+          takeNonNull(s);
+        }
+        static class InnerOuter {
+          class Inner {}
+        }
+        static class SubInnerOfOuter extends InnerOuter.Inner {
+          SubInnerOfOuter(InnerOuter o) {
+            o.super();
+          }
+        }
+        static class InnerBase<T extends InnerOuter.@Nullable Inner> {}
+        static class InnerSub<T extends @Nullable SubInnerOfOuter> extends InnerBase<T> {}
+        static void takeInnerBase(InnerBase<? extends InnerOuter.Inner> b) {}
+        void subclassBoundIsASubclassOfAnInnerClassBound(InnerSub<?> s) {
+          // BUG: Diagnostic matches: SUBCLASS_BOUND_IS_A_SUBCLASS_OF_AN_INNER_CLASS_BOUND
+          takeInnerBase(s);
+        }
+        static class MapBase<M extends @Nullable Map<@Nullable String, String>> {}
+        static class MapSub<M extends @Nullable Map<String, String>> extends MapBase<M> {}
+        static void takeMapBase(MapBase<? extends Object> b) {}
+        void subclassBoundDiffersInANestedAnnotation(MapSub<?> s) {
+          // BUG: Diagnostic matches: SUBCLASS_BOUND_DIFFERS_IN_A_NESTED_ANNOTATION
+          takeMapBase(s);
+        }
         static class Enclosing<X extends @Nullable Object> {
           class Nested<Y> {}
         }
@@ -924,7 +1278,7 @@ public class NoteTests extends MismatchMessageTestBase {
         static class Holder<T extends Enclosing<@Nullable String>.Nested<String>> {}
         static class TopSub<U extends TopNested> extends Holder<U> {}
         void subclassBoundHasNoEnclosingType(TopSub<?> s) {
-          // BUG: Diagnostic matches: NO_NOTE_BELOW_AN_ENCLOSING_TYPE_OF_A_SUBCLASS_BOUND
+          // BUG: Diagnostic matches: SUBCLASS_BOUND_IS_A_SUBCLASS_OF_THE_COMPARED_BOUND
           Holder<? extends Enclosing<String>.Nested<String>> h = s;
         }
         """);

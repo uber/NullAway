@@ -128,14 +128,17 @@ public class TraversalCostTests extends MismatchMessageTestBase {
             3. path: type argument for T of L24 -> upper bound of wildcard -> type argument for A of P -> type argument for T of L23 -> upper bound of wildcard -> type argument for A of P -> type argument for X of L22
                source: @Nullable String
                target: String
+               note: the unbounded wildcard ? in L24<@Nullable String, ?> has the upper bound of type parameter T of L24, which is P<L23<@Nullable String, ?>, L23<@Nullable String, ?>> (JLS 5.1.10)
          \s
             4. path: type argument for T of L24 -> upper bound of wildcard -> type argument for A of P -> type argument for T of L23 -> upper bound of wildcard -> type argument for A of P -> type argument for T of L22 -> upper bound of wildcard -> type argument for A of P -> type argument for X of L21
                source: @Nullable String
                target: String
+               note: the unbounded wildcard ? in L24<@Nullable String, ?> has the upper bound of type parameter T of L24, which is P<L23<@Nullable String, ?>, L23<@Nullable String, ?>> (JLS 5.1.10)
          \s
             5. path: type argument for T of L24 -> upper bound of wildcard -> type argument for A of P -> type argument for T of L23 -> upper bound of wildcard -> type argument for A of P -> type argument for T of L22 -> upper bound of wildcard -> type argument for A of P -> type argument for T of L21 -> upper bound of wildcard -> type argument for A of P -> type argument for X of L20
                source: @Nullable String
                target: String
+               note: the unbounded wildcard ? in L24<@Nullable String, ?> has the upper bound of type parameter T of L24, which is P<L23<@Nullable String, ?>, L23<@Nullable String, ?>> (JLS 5.1.10)
          \s
             and 90 more differing positions, not listed
         """,

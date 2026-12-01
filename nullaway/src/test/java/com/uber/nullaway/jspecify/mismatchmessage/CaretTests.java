@@ -578,4 +578,48 @@ public class CaretTests extends MismatchMessageTestBase {
         }
         """);
   }
+
+  @Test
+  public void anIntersectionIsMarkedOnceAsOneNode() {
+    assertMessages(
+        Map.of(
+            "INTERSECTION",
+            """
+            incompatible nullability in type argument for E of List -> lower bound of wildcard: source has I1 & I2<String> where target requires a supertype of @Nullable C1
+                source: List<I1 & I2<String>>
+                             ^^^^^^^^^^^^^^^
+                target: List<? super @Nullable C1>
+                                     ^^^^^^^^^^^^
+            """,
+            "INTERSECTION_BELOW_ANOTHER_TYPE_ARGUMENT",
+            """
+            incompatible nullability in type argument for V of Map -> lower bound of wildcard: source has I1 & I2<String> where target requires a supertype of @Nullable C1
+                source: Map<String, I1 & I2<String>>
+                                    ^^^^^^^^^^^^^^^
+                target: Map<String, ? super @Nullable C1>
+                                            ^^^^^^^^^^^^
+            """),
+        """
+        interface I1 {}
+        interface I2<T> {}
+        static class C1 implements I1, I2<String> {}
+        static class C2 implements I1, I2<String> {}
+        static <T> List<T> of2(T a, T b) {
+          throw new RuntimeException();
+        }
+        void intersection(C1 a, C2 b) {
+          var l = of2(a, b);
+          // BUG: Diagnostic matches: INTERSECTION
+          List<? super @Nullable C1> t = l;
+        }
+        static <T> Map<String, T> mapOf2(T a, T b) {
+          throw new RuntimeException();
+        }
+        void intersectionBelowAnotherTypeArgument(C1 a, C2 b) {
+          var m = mapOf2(a, b);
+          // BUG: Diagnostic matches: INTERSECTION_BELOW_ANOTHER_TYPE_ARGUMENT
+          Map<String, ? super @Nullable C1> t = m;
+        }
+        """);
+  }
 }

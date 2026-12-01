@@ -59,6 +59,13 @@ final class GenericTypePrettyPrintingVisitor
   /** The position of the node being printed, maintained as the visitor descends. */
   private TypePath currentPath = TypePath.root();
 
+  /**
+   * Whether the type being printed is a part of the node at {@link #currentPath}, such as a
+   * component of an intersection or the wildcard a capture captured, printed at that node's path.
+   * The node takes the one bracket for its path, so a part is not bracketed.
+   */
+  private boolean printingPart = false;
+
   GenericTypePrettyPrintingVisitor(VisitorState state) {
     this(state, List.of());
   }
@@ -73,8 +80,14 @@ final class GenericTypePrettyPrintingVisitor
     this.markedPaths = markedPaths;
   }
 
-  /** Brackets {@code printed} when the node being printed sits at one of the requested paths. */
+  /**
+   * Brackets {@code printed} when the node being printed sits at one of the requested paths and is
+   * not a part of another node printed at that path.
+   */
   private String mark(String printed) {
+    if (printingPart) {
+      return printed;
+    }
     StringBuilder indices = new StringBuilder();
     for (int i = 0; i < markedPaths.size(); i++) {
       TypePath markedPath = markedPaths.get(i);
@@ -87,25 +100,31 @@ final class GenericTypePrettyPrintingVisitor
         : MARK_START + indices.toString() + MARK_TEXT + printed + MARK_END;
   }
 
-  /** Strips the bracket around {@code printed}, where the whole of it is one marked node. */
-  private static String withoutOuterMark(String printed) {
-    int text = printed.indexOf(MARK_TEXT);
-    return printed.length() > 2
-            && printed.charAt(0) == MARK_START
-            && text > 0
-            && printed.charAt(printed.length() - 1) == MARK_END
-        ? printed.substring(text + 1, printed.length() - 1)
-        : printed;
-  }
-
   /** Prints {@code child}, which {@code step} descends to from the node being printed. */
   private String descend(TypePath.Step step, Type child) {
     TypePath enclosingPath = currentPath;
+    boolean enclosingIsPart = printingPart;
     currentPath = enclosingPath.then(step);
+    printingPart = false;
     try {
       return child.accept(this, null);
     } finally {
       currentPath = enclosingPath;
+      printingPart = enclosingIsPart;
+    }
+  }
+
+  /**
+   * Prints {@code part}, a part of the node being printed that no step reaches, at that node's path
+   * and without a bracket of its own; a node below {@code part} is bracketed as usual.
+   */
+  private String printPart(Type part) {
+    boolean enclosingIsPart = printingPart;
+    printingPart = true;
+    try {
+      return part.accept(this, null);
+    } finally {
+      printingPart = enclosingIsPart;
     }
   }
 
@@ -181,9 +200,7 @@ final class GenericTypePrettyPrintingVisitor
   }
 
   private String prettyIntersectionType(Type.IntersectionClassType t) {
-    return t.getBounds().stream()
-        .map(type -> ((Type) type).accept(this, null))
-        .collect(joining(" & "));
+    return t.getBounds().stream().map(type -> printPart((Type) type)).collect(joining(" & "));
   }
 
   @Override
@@ -192,9 +209,9 @@ final class GenericTypePrettyPrintingVisitor
     appendNullableAnnotationIfPresent(t, sb);
     sb.append("capture of ");
     // no step: a captured wildcard and the wildcard it captured are one node, which is also how
-    // GenericsUtils.asWildcard reads them, so the two agree on what a path addresses. One node
-    // takes one bracket, and it is the outer one, which covers the annotation printed above
-    sb.append(withoutOuterMark(t.wildcard.accept(this, null)));
+    // GenericsUtils.asWildcard reads them, so the two agree on what a path addresses. The bracket
+    // of that node covers the annotation printed above
+    sb.append(printPart(t.wildcard));
     return mark(sb.toString());
   }
 

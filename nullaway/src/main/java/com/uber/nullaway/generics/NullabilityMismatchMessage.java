@@ -68,7 +68,9 @@ import org.jspecify.annotations.Nullable;
  * node to be a supertype of the target node, the target side reads {@code a supertype of} the
  * target node. That holds at the lower bound of a {@code ? super} wildcard and at the positions
  * compared inside it, as for {@code List<? super Box<? extends Object>>} against {@code List<?
- * super Box<@Nullable String>>}; inside a second {@code ? super} the sides turn back.
+ * super Box<@Nullable String>>}. Inside a second {@code ? super} the relation is swapped back: the
+ * check again requires the source node to be a subtype of the target node, and the target side
+ * names the target node itself.
  *
  * <h2>The caret</h2>
  *
@@ -84,14 +86,17 @@ import org.jspecify.annotations.Nullable;
  * written type does not hold. Where the source is viewed as a supertype at the root and a node is
  * not in the written type, that view is printed as {@code source supertype} and carries the carets
  * of such nodes, while a node the written type holds keeps its caret on the {@code source} line, so
- * each difference is marked on one source line. Below the root, as for an element of {@code
- * List<Sub>}, no view is printed, and such a node gets no source caret. Two differences below one
- * printed node share its caret, numbered for each. Where a marked node holds another marked node,
- * as where a supertype view puts one type argument of the source at two positions, each node gets
- * its own caret run, on one row per level of nesting with the outermost row first, and its number
- * in a row below its run. A number starts under the first column of its run, and where it would run
- * into the number before it, it goes on another row below, still above the carets of the next
- * level.
+ * each difference is marked on one source line. The {@code source supertype} line is printed only
+ * where it carries a caret. Below the root, as for an element of {@code List<Sub>}, no view is
+ * printed, and such a node gets no source caret. Two differences below one printed node share its
+ * caret, numbered for each. A captured wildcard and an intersection are each one node: the caret
+ * marks the whole, never a part of it. Numbers follow the order of the entries, which is the order
+ * of their positions on the target line, so on the source lines a higher number can come before a
+ * lower one. Where a marked node holds another marked node, as where a supertype view puts one type
+ * argument of the source at two positions, each node gets its own caret run, on one row per level
+ * of nesting with the outermost row first, and its number in a row below its run. A number starts
+ * under the first column of its run, and where it would run into the number before it, it goes on
+ * another row below, still above the carets of the next level.
  *
  * <p>A note explains itself in the entities the message already shows. Where the source wildcard is
  * marked on a printed type, the type the reader wrote or the {@code source supertype} line, the
@@ -100,25 +105,37 @@ import org.jspecify.annotations.Nullable;
  * substituted, except a wildcard, whose type parameter keeps its name. Every other type argument
  * whose printed form contains {@code ?} or {@code <}, such as a wildcard or a parameterized type,
  * is printed as {@code ...}, so the one {@code ?} printed is the wildcard meant and a long type is
- * not repeated. Where the class of that type parameter is unannotated, the note says so. Where the
- * wildcard is marked on neither printed type, as below the root of a supertype view, the type
- * parameter belongs to a declaration this message never prints, and the note states the bound and
- * stops.
+ * not repeated.
  *
- * <p>The check takes the wildcard's bound from the class the target type names, not from the class
- * that holds the wildcard on the printed type. For {@code SubL<T extends List<String>> extends
- * Base<T>}, a {@code SubL<?>} compared with {@code Base<? extends List<String>>} takes the
- * {@code @Nullable} bound of {@code Base}, while {@code SubL} declares a non-null one; a note there
- * would contradict the first line, so there is none, for a written and a captured wildcard alike. A
- * note for a captured wildcard states the upper bound the check compared, and names a type
- * parameter only where the caret's position on a printed type is the one the capture instantiates.
- * In {@code Map<capture of ?, capture of ?>}, from a {@code List<?>} passed to {@code <T> Map<T, T>
- * duplicate(List<T>)}, each capture instantiates {@code E} of {@code List} while the caret's step
- * is {@code K} or {@code V} of {@code Map}, so the note names no type parameter. Where that bound
- * would print a capture, or a type parameter of a class the note does not name, there is no note.
- * Where the node is one a side does not print, as with the bound an unbounded wildcard leaves
- * implicit, the caret rises to the deepest node that side does print, and for the source a {@code
- * note} says what the reader cannot see there.
+ * <p>A note ends by saying that the bound is {@code @Nullable} because the class of the compared
+ * type parameter is unannotated where three things hold. The types differ at the bound itself, not
+ * below it. The compared bound is {@code @Nullable} solely through NullAway's default for
+ * unannotated code, which it loses where capture conversion replaces it with a type argument, as
+ * for {@code B extends A}. The bound of the type parameter the note names is {@code @Nullable} the
+ * same way. A bound with a nullness annotation of its own gets no such ending.
+ *
+ * <p>Where the wildcard is marked on neither printed type, as below the root of a supertype view,
+ * the type parameter belongs to a declaration this message never prints, and the note states the
+ * bound and stops.
+ *
+ * <p>The check takes the wildcard's bound from the type parameter at its position in the class the
+ * check compared there, which is the class the target type names, not the class that holds the
+ * wildcard on the printed type (#2206). For {@code Base<U extends @Nullable Object>} and {@code
+ * SubL<T extends List<String>> extends Base<T>}, a {@code SubL<?>} compared with {@code Base<?
+ * extends List<String>>} takes the {@code @Nullable Object} bound of {@code U}, while {@code T}
+ * declares {@code List<String>}. A note would attribute the compared bound to the wildcard's own
+ * type parameter, so there is a note only where that type parameter's declared bound prints as the
+ * compared bound does, {@code @Nullable} at every node included. A subtype with the same nullness,
+ * such as {@code @Nullable List<String>} for {@code @Nullable Object}, gets no note. This holds for
+ * a written and a captured wildcard alike. A note for a captured wildcard states the upper bound
+ * the check compared, and names a type parameter only where the caret's position on a printed type
+ * is the one the capture instantiates. In {@code Map<capture of ?, capture of ?>}, from a {@code
+ * List<?>} passed to {@code <T> Map<T, T> duplicate(List<T>)}, each capture instantiates {@code E}
+ * of {@code List} while the caret's step is {@code K} or {@code V} of {@code Map}, so the note
+ * names no type parameter. Where that bound would print a capture, or a type parameter of a class
+ * the note does not name, there is no note. Where the node is one a side does not print, as with
+ * the bound an unbounded wildcard leaves implicit, the caret rises to the deepest node that side
+ * does print, and for the source a {@code note} says what the reader cannot see there.
  */
 final class NullabilityMismatchMessage {
 
@@ -204,14 +221,24 @@ final class NullabilityMismatchMessage {
             carets(listed, NullabilityMismatches.Mismatch::sourceCaret),
             numbered);
     Type viewedSource = sharedView(listed);
+    // a node the check compared can be at no position of the type the reader wrote, and then the
+    // view of the source the check did compare carries its caret. The view is printed only where
+    // it marks a node, since that is all it is printed for
+    MarkedType view =
+        viewedSource == null
+            ? null
+            : markedTypeLines(
+                SOURCE_SUPERTYPE_LABEL,
+                SOURCE_SUPERTYPE_LABEL.length(),
+                viewedSource,
+                carets(listed, mismatch -> printedViewCaret(mismatch, viewedSource)),
+                numbered);
     int labelWidth = TYPE_LABEL_WIDTH;
     Type printedView = null;
-    if (source.marksPlaced() == listed.size() || viewedSource == null) {
+    if (view == null || view.marksPlaced() == 0) {
       message.append(source.lines());
     } else {
       printedView = viewedSource;
-      // a node the check compared is at no position of the type the reader wrote, so the view of
-      // it the check did compare is printed too and carries the carets of such nodes
       labelWidth = SOURCE_SUPERTYPE_LABEL.length();
       message.append(
           markedTypeLines(
@@ -221,14 +248,7 @@ final class NullabilityMismatchMessage {
                   carets(listed, NullabilityMismatches.Mismatch::sourceCaret),
                   numbered)
               .lines());
-      message.append(
-          markedTypeLines(
-                  SOURCE_SUPERTYPE_LABEL,
-                  labelWidth,
-                  viewedSource,
-                  carets(listed, mismatch -> printedViewCaret(mismatch, viewedSource)),
-                  numbered)
-              .lines());
+      message.append(view.lines());
     }
     message.append(
         markedTypeLines(
@@ -511,18 +531,20 @@ final class NullabilityMismatchMessage {
   /**
    * Says what upper bound the source wildcard has and, where the message prints the type parameter
    * it comes from, names that parameter; returns {@code null} where the printed node is not a
-   * wildcard, its bound is written out, the bound the note would state lacks the nullness the check
-   * found at the compared position (#2206), or the bound cannot be printed without a captured type
-   * or a type parameter of a class the note does not name.
+   * wildcard, its bound is written out, the check compared no bound below it, the wildcard's own
+   * type parameter declares a bound other than the one the check compared (#2206), or the bound
+   * cannot be printed without a captured type or a type parameter of a class the note does not
+   * name.
    *
    * <p>A wildcard with no explicit upper bound and a captured one both take a bound the printed
    * type does not state, and a reader who is not told what it is reads the two bounds as a
    * contradiction. Both kinds take the same decision of where the bound comes from: the type
    * parameter at the wildcard's position on the printed type that marks it, which for a capture
-   * must also be the one the capture instantiates. Where that parameter's class is unannotated, the
-   * note says so, which is what makes the bound {@code @Nullable} and the one thing about the
-   * situation a reader can go and change. Unannotated is NullAway's own sense of the word: a class
-   * outside {@code @NullMarked} code, and also one the configuration names as unannotated.
+   * must also be the one the capture instantiates. Where the class's default explains the
+   * difference, as {@link #boundOrigin} decides, the note says that the bound is {@code @Nullable}
+   * because the class is unannotated: that is the one thing about the situation a reader can go and
+   * change. Unannotated is NullAway's own sense of the word: a class outside {@code @NullMarked}
+   * code, and also one the configuration names as unannotated.
    */
   private @Nullable String boundOriginNote(
       NullabilityMismatches.Mismatch mismatch, Type sourceType, @Nullable Type printedView) {
@@ -530,7 +552,10 @@ final class NullabilityMismatchMessage {
     // looking at a wildcard and reading that the source has a bound the wildcard does not print
     Type printedNode = mismatch.sourcePrintedNode();
     Type.WildcardType wildcard = GenericsUtils.asWildcard(printedNode);
-    if (wildcard == null) {
+    // the note states the bound the check compared, so it has nothing to say where the check did
+    // not go below the wildcard
+    NullabilityMismatches.HiddenBound hidden = mismatch.sourceHiddenBound();
+    if (wildcard == null || hidden == null) {
       return null;
     }
     // the step that reached the wildcard in the printed type that marks it names the type parameter
@@ -559,23 +584,21 @@ final class NullabilityMismatchMessage {
               reachingStep.formal(),
               boundWithStatedArgumentsSubstituted(holderClass, reachingStep.index()));
     }
-    BoundOrigin origin = boundOrigin(holder, wildcard, printedNode);
-    NullabilityMismatches.HiddenBound hidden = mismatch.sourceHiddenBound();
-    // the check compares the wildcard as the class the target names holds it, and where that class
-    // bounds its type parameter otherwise than the holder does, a note about the holder's type
-    // parameter would contradict the first line (#2206)
-    if (origin != null
-        && hidden != null
-        && !hasNullnessAt(origin.holder().declaredBound(), hidden.steps(), mismatch.sourceNode())) {
+    // compared: the type parameter whose bound the check compared, recorded where it compared it.
+    // own: the wildcard's own type parameter, the one at its position on the printed type that
+    // marks it, or, where no printed type does, the one javac links the wildcard to
+    Type.TypeVar compared = hidden.formal();
+    Type.TypeVar own = holder != null && holder.formal() != null ? holder.formal() : wildcard.bound;
+    if (own != null && compared != null && !boundsAgree(own, compared)) {
+      // the note would attribute the compared bound to a type parameter that declares another
+      // (#2206)
       return null;
     }
-    if (printedNode instanceof Type.CapturedType capture) {
+    BoundOrigin origin =
+        compared == null ? null : boundOrigin(holder, compared, wildcard, printedNode, hidden);
+    if (printedNode instanceof Type.CapturedType) {
       return capturedWildcardNote(
-          capture,
-          wildcard,
-          holder == null ? null : holder.type(),
-          origin,
-          hidden == null ? null : hidden.bound());
+          wildcard, holder == null ? null : holder.type(), origin, hidden.bound());
     }
     if (wildcard.kind == BoundKind.EXTENDS) {
       return null; // diff-coverage: ignore -- a caret goes below a written bound
@@ -595,11 +618,9 @@ final class NullabilityMismatchMessage {
       // it instantiates has no named owner. The note says what the bound is and leaves where it
       // came from alone. "in the source" tells it from a wildcard of the target; below the root the
       // ? itself is in a declaration this message does not print
-      Type upperBound = GenericsUtils.wildcardUpperBound(wildcard, state, config, handler);
-      if (printsTypeVariable(upperBound, Type.CapturedType.class::isInstance)
-          || (hidden != null
-              && !hasNullnessAt(upperBound, hidden.steps(), mismatch.sourceNode()))) {
-        return null; // a bound without the compared nullness contradicts the first line (#2206)
+      Type upperBound = hidden.bound();
+      if (printsTypeVariable(upperBound, Type.CapturedType.class::isInstance)) {
+        return null;
       }
       return String.format(
           "%s in the source%s %s (JLS 5.1.10)",
@@ -634,19 +655,30 @@ final class NullabilityMismatchMessage {
    * @param holder the printed class type that holds the wildcard at that type parameter's position
    * @param formal the type parameter
    * @param owner the class of {@code formal}
-   * @param unannotated whether {@code owner} is unannotated, in NullAway's sense
+   * @param unannotatedClass the class of the type parameter whose bound the check compared, where
+   *     NullAway's default for unannotated code explains the difference, as {@link #boundOrigin}
+   *     decides; {@code null} otherwise
    */
   private record BoundOrigin(
-      PrintedHolder holder, Type.TypeVar formal, Symbol.ClassSymbol owner, boolean unannotated) {
+      PrintedHolder holder,
+      Type.TypeVar formal,
+      Symbol.ClassSymbol owner,
+      Symbol.@Nullable ClassSymbol unannotatedClass) {
 
     /** Names the type parameter as {@code T of Map}. */
     String named() {
       return formal.tsym.getSimpleName() + " of " + owner.getSimpleName();
     }
 
-    /** Returns the ending a note takes where {@link #owner} is unannotated, or an empty string. */
+    /**
+     * Returns the ending a note takes where {@link #unannotatedClass} is set, or an empty string.
+     */
     String unannotatedEnding() {
-      return unannotated ? String.format(", and %s is unannotated", owner.getSimpleName()) : "";
+      return unannotatedClass == null
+          ? ""
+          : String.format(
+              "; the bound is @Nullable because %s is unannotated",
+              unannotatedClass.getSimpleName());
     }
   }
 
@@ -654,14 +686,28 @@ final class NullabilityMismatchMessage {
    * Returns the type parameter of {@code holder} that the source wildcard takes its upper bound
    * from, or {@code null} where no type parameter the message prints is that one: {@code holder} is
    * {@code null}, its step records no type parameter, the type parameter has no named class, or
-   * {@code printedNode} is a capture whose wildcard was last substituted for another type
-   * parameter.
+   * {@code printedNode} is a capture that does not instantiate the type parameter at the caret's
+   * position, because javac records no type parameter for its wildcard or records another one.
    *
+   * <p>The type parameter carries the class of {@code compared} as the class to call unannotated
+   * where three things hold: the types differ at {@code hidden.bound()} itself, not below it; that
+   * bound keeps the class {@code compared} declares, so capture conversion did not replace it; and
+   * both it and the declared bound of the named type parameter are {@code @Nullable} solely through
+   * the annotation NullAway adds for unannotated code.
+   *
+   * @param compared the type parameter whose bound the check compared for the wildcard, which the
+   *     caller has found to declare the bound the type parameter of {@code holder} declares
    * @param printedNode the wildcard or capture under the caret
    * @param wildcard {@code printedNode} as a wildcard, the captured one for a capture
+   * @param hidden the bound the check compared for the wildcard, and the steps from it to the node
+   *     where the two types differ
    */
   private @Nullable BoundOrigin boundOrigin(
-      @Nullable PrintedHolder holder, Type.WildcardType wildcard, Type printedNode) {
+      @Nullable PrintedHolder holder,
+      Type.TypeVar compared,
+      Type.WildcardType wildcard,
+      Type printedNode,
+      NullabilityMismatches.HiddenBound hidden) {
     if (holder == null) {
       return null;
     }
@@ -679,11 +725,57 @@ final class NullabilityMismatchMessage {
         && (instantiated == null || !instantiated.tsym.equals(formal.tsym))) {
       return null;
     }
-    return new BoundOrigin(
-        holder,
-        formal,
-        owner,
-        GenericsUtils.fromUnannotatedMethodOrClass(formal.tsym, config, handler, state));
+    // the ending says why the compared bound is @Nullable, so that @Nullable has to be the one
+    // NullAway adds for unannotated code, both on the bound the check compared and on the bound of
+    // the type parameter the note names. NullAway adds that default only to a bound that keeps the
+    // class its type parameter declares; a bound capture conversion replaced, as B extends A with
+    // A instantiated, takes its nullness from the type argument, written or inferred. That default
+    // sits on the bound itself, so it explains the mismatch only where the types differ there
+    Type comparedBound = hidden.bound();
+    Symbol.ClassSymbol comparedClass = typeVariableOwner(compared);
+    boolean unannotated =
+        comparedClass != null
+            && hidden.steps().isRoot()
+            && GenericsUtils.fromUnannotatedMethodOrClass(compared.tsym, config, handler, state)
+            && comparedBound.tsym.equals(compared.getUpperBound().tsym)
+            && GenericsUtils.hasSyntheticNullable(comparedBound, state)
+            && GenericsUtils.hasSyntheticNullable(
+                GenericsUtils.declaredUpperBound(formal, state, config, handler), state);
+    return new BoundOrigin(holder, formal, owner, unannotated ? comparedClass : null);
+  }
+
+  /**
+   * Whether {@code named}, the type parameter a note would name, declares the bound the check
+   * compared for {@code compared}: it is {@code compared}, or its declared upper bound prints as
+   * the bound {@code compared} declares, {@code @Nullable} at every node included. A subtype of
+   * that bound does not agree, even with the same nullness at the top level. The bound of {@code
+   * compared} refers to the type parameters of its class, and where the class of {@code named}
+   * extends that class, they are replaced by the type arguments it passes, as {@code SubSelf<U
+   * extends Comparable<U>> extends Self<U>} passes {@code U} for the {@code T} of {@code Self<T
+   * extends Comparable<T>>}.
+   */
+  private boolean boundsAgree(Type.TypeVar named, Type.TypeVar compared) {
+    if (named.tsym.equals(compared.tsym)) {
+      return true;
+    }
+    Types types = state.getTypes();
+    Type namedBound = GenericsUtils.declaredUpperBound(named, state, config, handler);
+    Type comparedBound = GenericsUtils.declaredUpperBound(compared, state, config, handler);
+    if (compared.tsym.owner instanceof Symbol.ClassSymbol comparedClass
+        && named.tsym.owner instanceof Symbol.ClassSymbol namedClass) {
+      Type passed = TypeSubstitutionUtils.asSuper(types, namedClass.type, comparedClass, config);
+      if (passed != null) {
+        comparedBound =
+            TypeSubstitutionUtils.subst(
+                types,
+                comparedBound,
+                comparedClass.type.getTypeArguments(),
+                passed.getTypeArguments(),
+                config);
+      }
+    }
+    return GenericsChecks.prettyTypeForError(namedBound, state)
+        .equals(GenericsChecks.prettyTypeForError(comparedBound, state));
   }
 
   /**
@@ -697,25 +789,21 @@ final class NullabilityMismatchMessage {
    * Comparable<T>>}. Each capture among the type arguments of {@code holder} is printed as the type
    * parameter it instantiates.
    *
-   * @param holder the printed class type that holds {@code capture} as a type argument, or {@code
-   *     null} where the wildcard sits at no position of a printed type
+   * @param wildcard the wildcard the capture was made from
+   * @param holder the printed class type that holds the capture as a type argument, or {@code null}
+   *     where the wildcard sits at no position of a printed type
    * @param origin the type parameter the capture takes its bound from, or {@code null} where the
    *     message prints none
-   * @param comparedBound the upper bound of the capture the check compared, or {@code null} where
-   *     the check did not go below the capture
+   * @param comparedBound the upper bound of the capture the check compared
    */
   private @Nullable String capturedWildcardNote(
-      Type.CapturedType capture,
       Type.WildcardType wildcard,
       Type.@Nullable ClassType holder,
       @Nullable BoundOrigin origin,
-      @Nullable Type comparedBound) {
-    Type upperBound =
-        comparedBound != null
-            ? comparedBound
-            : GenericsUtils.effectiveWildcardUpperBound(capture, state, config, handler);
+      Type comparedBound) {
     String captured = "capture of " + GenericsChecks.prettyTypeForError(wildcard, state);
-    String bound = printedCapturedBound(upperBound, holder, origin == null ? null : origin.owner());
+    String bound =
+        printedCapturedBound(comparedBound, holder, origin == null ? null : origin.owner());
     if (bound == null) {
       return null;
     }
@@ -846,48 +934,6 @@ final class NullabilityMismatchMessage {
         GenericsUtils.declaredUpperBound((Type.TypeVar) formals.get(index), state, config, handler);
     return TypeSubstitutionUtils.subst(
         state.getTypes(), declared, from.toList(), to.toList(), config);
-  }
-
-  /**
-   * Whether the node {@code steps} reach from {@code bound} has the nullness of {@code sourceNode};
-   * {@code false} where a step finds no such node. A step into an upper bound goes into the bound
-   * of a wildcard, a capture, or a type variable.
-   */
-  private boolean hasNullnessAt(Type bound, TypePath steps, Type sourceNode) {
-    Type node = bound;
-    for (TypePath.Step step : steps.steps()) {
-      node =
-          switch (step.kind()) {
-            case TYPE_ARGUMENT -> typeArgumentAt(node, step);
-            case WILDCARD_UPPER_BOUND ->
-                node instanceof Type.TypeVar typeVariable && !(node instanceof Type.CapturedType)
-                    ? GenericsUtils.declaredUpperBound(typeVariable, state, config, handler)
-                    : GenericsUtils.asWildcard(node) != null
-                        ? GenericsUtils.effectiveWildcardUpperBound(node, state, config, handler)
-                        : null;
-            case WILDCARD_LOWER_BOUND, ARRAY_ELEMENT, ENCLOSING_TYPE ->
-                TypePath.childAt(node, step.kind(), step.index());
-          };
-      if (node == null) {
-        return false;
-      }
-    }
-    return checks.isNullableAnnotated(node) == checks.isNullableAnnotated(sourceNode);
-  }
-
-  /**
-   * Returns the type argument {@code step} reaches in {@code node}, viewed as the class whose type
-   * parameter the step names, or {@code null} where {@code node} has no such type argument.
-   */
-  private @Nullable Type typeArgumentAt(Type node, TypePath.Step step) {
-    Type.TypeVar formal = step.formal();
-    Type viewed = node;
-    if (formal != null
-        && formal.tsym.owner instanceof Symbol.ClassSymbol stepClass
-        && !node.tsym.equals(stepClass)) {
-      viewed = TypeSubstitutionUtils.asSuper(state.getTypes(), node, stepClass, config);
-    }
-    return viewed == null ? null : TypePath.childAt(viewed, step.kind(), step.index());
   }
 
   /**

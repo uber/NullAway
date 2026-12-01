@@ -96,8 +96,12 @@ final class NullabilityMismatches {
    *
    * @param bound the upper bound, as the check compared it
    * @param steps the steps from {@code bound}, named for the classes compared
+   * @param formal the type parameter whose declared bound the check took for the wildcard: the one
+   *     at the wildcard's position in the class the check compared there. {@code null} where the
+   *     check reached the wildcard by another step than into a type argument, and so took the bound
+   *     from the type parameter javac links the wildcard to
    */
-  record HiddenBound(Type bound, TypePath steps) {}
+  record HiddenBound(Type bound, TypePath steps, Type.@Nullable TypeVar formal) {}
 
   /**
    * The written type a comparison is followed in, and how far it could be followed.
@@ -154,6 +158,8 @@ final class NullabilityMismatches {
    * @param hiddenBound the bound below {@code sourceShown} the comparison went into, and the steps
    *     it took there, or {@code null} where it has not gone below such a bound; once set, no later
    *     step moves {@code sourceShown}
+   * @param sourceFormal the type parameter of the class the check compared that the source's last
+   *     step reached, where that step went into a type argument; {@code null} after any other step
    * @param swapped whether the visitor's left side is the source, as inside the lower bound of a
    *     {@code ? super} wildcard, where the check asks whether that bound is a subtype of the
    *     source
@@ -166,6 +172,7 @@ final class NullabilityMismatches {
       @Nullable Track view,
       Type sourceShown,
       @Nullable HiddenBound hiddenBound,
+      Type.@Nullable TypeVar sourceFormal,
       boolean swapped) {}
 
   private Frame frame;
@@ -189,6 +196,7 @@ final class NullabilityMismatches {
             null,
             null,
             sourceType,
+            null,
             null,
             false);
   }
@@ -237,6 +245,7 @@ final class NullabilityMismatches {
             view,
             frame.sourceShown(),
             frame.hiddenBound(),
+            frame.sourceFormal(),
             frame.swapped());
     return saved;
   }
@@ -339,6 +348,7 @@ final class NullabilityMismatches {
             frame.view(),
             frame.sourceShown(),
             frame.hiddenBound(),
+            frame.sourceFormal(),
             !frame.swapped());
     return saved;
   }
@@ -396,18 +406,25 @@ final class NullabilityMismatches {
     Track view = saved.view();
     Type sourceShown = saved.sourceShown();
     HiddenBound hiddenBound = saved.hiddenBound();
+    Type.TypeVar sourceFormal = saved.sourceFormal();
     if (sourceStep != null) {
       source = follow(source, sourceStep);
       view = view == null ? null : follow(view, sourceStep);
       if (hiddenBound != null) {
         hiddenBound =
             new HiddenBound(
-                hiddenBound.bound(), hiddenBound.steps().then(comparedStep(sourceStep)));
-      } else if (isShown(sourceStep.kind(), sourceStep.parent())) {
+                hiddenBound.bound(),
+                hiddenBound.steps().then(comparedStep(sourceStep)),
+                hiddenBound.formal());
+      } else if (isShown(sourceStep)) {
         sourceShown = sourceStep.child();
       } else {
-        hiddenBound = new HiddenBound(sourceStep.child(), TypePath.root());
+        hiddenBound = new HiddenBound(sourceStep.child(), TypePath.root(), sourceFormal);
       }
+      sourceFormal =
+          sourceStep.kind() == TypePath.Step.Kind.TYPE_ARGUMENT
+              ? comparedStep(sourceStep).formal()
+              : null;
     }
     frame =
         new Frame(
@@ -418,6 +435,7 @@ final class NullabilityMismatches {
             view,
             sourceShown,
             hiddenBound,
+            sourceFormal,
             saved.swapped());
     return saved;
   }
@@ -434,14 +452,16 @@ final class NullabilityMismatches {
   }
 
   /**
-   * Whether the printer shows the node {@code kind} steps to from {@code parent}: only the bound a
-   * wildcard states is printed, and the upper bound of {@code ?} and of {@code ? super X} is not.
+   * Whether the printer shows the node {@code step} reaches: only the bound a wildcard states is
+   * printed, and the upper bound of {@code ?} and of {@code ? super X} is not. It decides both
+   * where a track stops ({@link #follow}) and when {@link Frame#hiddenBound} is recorded, so the
+   * caret and the note describe one node.
    */
-  private static boolean isShown(TypePath.Step.Kind kind, Type parent) {
-    if (kind != TypePath.Step.Kind.WILDCARD_UPPER_BOUND) {
+  private static boolean isShown(ComparisonStep step) {
+    if (step.kind() != TypePath.Step.Kind.WILDCARD_UPPER_BOUND) {
       return true;
     }
-    Type.WildcardType wildcard = GenericsUtils.asWildcard(parent);
+    Type.WildcardType wildcard = GenericsUtils.asWildcard(step.parent());
     return wildcard != null && wildcard.kind == BoundKind.EXTENDS;
   }
 
@@ -454,6 +474,10 @@ final class NullabilityMismatches {
       case HIDDEN, LOST -> track;
       case DECLARED -> followDeclared(track, step);
       case LOCATED -> {
+        if (!isShown(step)) {
+          // the caret stays on the wildcard that hides the bound
+          yield new Track(Track.State.HIDDEN, track.node(), track.path(), null);
+        }
         Track child = childByPosition(track, step);
         yield child != null ? child : Track.lost(track);
       }
@@ -473,14 +497,7 @@ final class NullabilityMismatches {
       return null;
     }
     Type child = TypePath.childAt(node, step.kind(), step.index());
-    if (child != null) {
-      return Track.located(child, track.path().then(comparedStep(step)));
-    }
-    // the upper bound of `?` and `? super X` is not printed, so the caret stays on the wildcard
-    return step.kind() == TypePath.Step.Kind.WILDCARD_UPPER_BOUND
-            && GenericsUtils.asWildcard(node) != null
-        ? new Track(Track.State.HIDDEN, node, track.path(), null)
-        : null;
+    return child == null ? null : Track.located(child, track.path().then(comparedStep(step)));
   }
 
   /**

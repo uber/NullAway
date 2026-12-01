@@ -851,4 +851,79 @@ public class ViewedSourceTests extends MismatchMessageTestBase {
         }
         """);
   }
+
+  @Test
+  public void aSupertypeLineIsPrintedOnlyWhereItCarriesACaret() {
+    assertMessages(
+        Map.of(
+            "WRITTEN_NODE_AND_A_NODE_OF_A_NESTED_CLASS",
+            """
+            incompatible nullability in type argument for A of Base -> type argument for E of List and 1 other differing position: source has @Nullable String where target requires String
+                source: Sub<List<@Nullable String>>
+                                 ^^^^^^^^^^^^^^^^
+                                 1
+                target: Base<List<String>, ? extends Inner<List<String>>>
+                                  ^^^^^^                        ^^^^^^
+                                  1                             2
+             \s
+                1. path: type argument for A of Base -> type argument for E of List
+                   source: @Nullable String
+                   target: String
+             \s
+                2. path: type argument for B of Base -> upper bound of wildcard -> type argument for Y of Inner -> type argument for E of List
+                   source: @Nullable String
+                   target: String
+            """,
+            "ONLY_A_NODE_OF_A_NESTED_CLASS",
+            """
+            incompatible nullability in type argument for B of Base -> upper bound of wildcard -> type argument for Y of Inner -> type argument for E of List: source has @Nullable String where target requires String
+                source: Sub<List<@Nullable String>>
+                target: Base<?, ? extends Inner<List<String>>>
+                                                     ^^^^^^
+            """,
+            "ONLY_A_NODE_OF_A_NESTED_CLASS_BELOW_A_LIST",
+            """
+            incompatible nullability in type argument for B of Base -> upper bound of wildcard -> type argument for E of List -> upper bound of wildcard -> type argument for Y of Inner -> type argument for E of List: source has @Nullable String where target requires String
+                source: ListSub<String>
+                target: Base<?, ? extends List<? extends Inner<List<String>>>>
+                                                                    ^^^^^^
+            """,
+            "A_NODE_OF_THE_SUBCLASS_DECLARATION",
+            """
+            incompatible nullability in type argument for B of Base -> type argument for E of List: source has @Nullable String where target requires String
+                source:           Declared
+                source supertype: Base<String, List<@Nullable String>>
+                                                    ^^^^^^^^^^^^^^^^
+                target:           Base<String, List<String>>
+                                                    ^^^^^^
+            """),
+        """
+        static class Base<A extends @Nullable Object, B extends @Nullable Object> {}
+        static class Inner<Y extends @Nullable Object> {}
+        static class SubInner extends Inner<List<@Nullable String>> {}
+        static class Sub<X extends @Nullable Object> extends Base<X, SubInner> {}
+        static void take(Base<List<String>, ? extends Inner<List<String>>> b) {}
+        static void takeOne(Base<?, ? extends Inner<List<String>>> b) {}
+        void writtenNodeAndANodeOfANestedClass(Sub<List<@Nullable String>> s) {
+          // BUG: Diagnostic matches: WRITTEN_NODE_AND_A_NODE_OF_A_NESTED_CLASS
+          take(s);
+        }
+        void onlyANodeOfANestedClass(Sub<List<@Nullable String>> s) {
+          // BUG: Diagnostic matches: ONLY_A_NODE_OF_A_NESTED_CLASS
+          takeOne(s);
+        }
+        static class ListSub<X extends @Nullable Object> extends Base<X, List<SubInner>> {}
+        static void takeList(Base<?, ? extends List<? extends Inner<List<String>>>> b) {}
+        void onlyANodeOfANestedClassBelowAList(ListSub<String> s) {
+          // BUG: Diagnostic matches: ONLY_A_NODE_OF_A_NESTED_CLASS_BELOW_A_LIST
+          takeList(s);
+        }
+        static class Declared extends Base<String, List<@Nullable String>> {}
+        static void takeDeclared(Base<String, List<String>> b) {}
+        void aNodeOfTheSubclassDeclaration(Declared d) {
+          // BUG: Diagnostic matches: A_NODE_OF_THE_SUBCLASS_DECLARATION
+          takeDeclared(d);
+        }
+        """);
+  }
 }
