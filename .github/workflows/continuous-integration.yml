@@ -144,32 +144,32 @@ jobs:
           - project: caffeine
             url: https://github.com/ben-manes/caffeine.git
             branch: master
-            sha: 96d43f370671742b4d32bd630ba03f7772306875
+            sha: cc8505dbbacda9256c048c4c186e896f8fcb01f8
             build: JAVA_VERSION=26 ./gradlew --init-script use-snapshot.gradle.kts compileAllJava
           - project: spring-framework
             url: https://github.com/spring-projects/spring-framework.git
             branch: main
-            sha: a85686ec92020c5a2f90373227758a38ace5b679
+            sha: fe4f1859749febef72762b4b86e1ffff5d2d989c
             build: ./gradlew --init-script use-snapshot.gradle.kts compileAllJava
           - project: junit-framework
             url: https://github.com/junit-team/junit-framework.git
             branch: main
-            sha: 68e59c02a55f456a39df0c9a672b479e48a43474
+            sha: 5f34d9b462689e61f5fa4a654e250da175dccb59
             build: ./gradlew --init-script use-snapshot.gradle.kts compileAllJava
           - project: spring-boot
             url: https://github.com/spring-projects/spring-boot.git
             branch: main
-            sha: ebb5e11c70c50469c45f8aada56dd6d477c6b77f
+            sha: bdad4a35b852f68eaf402ddc471beb19c448245f
             build: ./gradlew --init-script use-snapshot.gradle.kts compileAllJava
           - project: reactor-core
             url: https://github.com/reactor/reactor-core.git
             branch: main
-            sha: c7558a44573277db75ea275c190cb4b310c8c5a0
+            sha: 21c0a1c9dd79b742f09e57294271f13416d790a6
             build: ./gradlew --init-script use-snapshot.gradle.kts compileAllJava
           - project: spring-batch
             url: https://github.com/spring-projects/spring-batch.git
             branch: main
-            sha: 8352aa1b511679acf5511706534a1937b9022cae
+            sha: 86b656768ab09cf5d2b1b07f650a987652cd3e1b
             build: ./mvnw -B -ntp -nsu -Dnullaway.version="$NULLAWAY_VERSION" -Dspring-javaformat.skip=true test-compile
           - project: vavr
             url: https://github.com/vavr-io/vavr.git
@@ -179,7 +179,7 @@ jobs:
           - project: calcite
             url: https://github.com/apache/calcite.git
             branch: main
-            sha: 713faf069e246f3430ae23ead1f90430c672cc15
+            sha: 4973f548c8056488a36338a0f65a67c2ea63a226
             build: JAVA_HOME="$JAVA_HOME_21_X64" ./gradlew --init-script use-snapshot.gradle.kts -PenableErrorprone classes jmhClasses
     permissions:
       contents: read
@@ -226,6 +226,27 @@ jobs:
           export NULLAWAY_VERSION
           cd "/tmp/$PROJECT"
           eval "$BUILD"
+  # The master-required-checks ruleset in .asf.yaml can require this one check instead of each job and matrix entry, so a
+  # project added to the compile-other-projects matrix gates merges without a ruleset change.
+  # always() runs the gate when a needed job fails or is cancelled; a skipped gate would pass.
+  # test-with-error-prone-snapshot is left out: a break in the Error Prone snapshot would block every PR.
+  ci-gate:
+    name: CI gate
+    needs:
+      - build
+      - suppression-remover-regression-tests
+      - compile-other-projects
+    if: always()
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every needed job succeeded
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$RESULTS" | jq -e 'all(.[]; .result == "success")' > /dev/null
   publish-snapshot:
     name: Publish snapshot to Maven Central
     needs:

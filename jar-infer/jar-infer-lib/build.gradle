@@ -50,7 +50,7 @@ tasks.withType(JavaCompile).configureEach {
     options.compilerArgs += "--add-exports=jdk.compiler/com.sun.tools.javac.main=ALL-UNNAMED"
 }
 
-[27, 28].each { jdkVersion ->
+[28].each { jdkVersion ->
     tasks.getByName("testJdk${jdkVersion}").configure {
         // Won't work until WALA supports this JDK version
         onlyIf { false }
