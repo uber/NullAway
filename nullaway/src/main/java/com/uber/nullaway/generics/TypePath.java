@@ -21,7 +21,16 @@ import org.jspecify.annotations.Nullable;
  */
 final class TypePath {
 
-  /** One descent into a type. */
+  /**
+   * One descent into a type.
+   *
+   * @param kind the kind of descent
+   * @param index the type argument descended into, for {@link Kind#TYPE_ARGUMENT}; {@code -1} for
+   *     every other kind
+   * @param formal the type parameter the type argument is for, which {@link #describe} names, or
+   *     {@code null} where the step is of another kind or its builder has none. It does not take
+   *     part in which node the step reaches, so compare steps with {@link #reachesSameNodeAs}
+   */
   record Step(Kind kind, int index, Type.@Nullable TypeVar formal) {
 
     enum Kind {

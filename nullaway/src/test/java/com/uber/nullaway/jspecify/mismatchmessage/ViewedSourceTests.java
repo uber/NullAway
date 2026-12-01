@@ -322,6 +322,123 @@ public class ViewedSourceTests extends MismatchMessageTestBase {
         """);
   }
 
+  // The target lines of INTERSECTION and INTERSECTION_REVERSED have no caret (#2202).
+  @Test
+  public void aDifferenceIsMarkedOnTheWrittenSourceWhereItHoldsTheNodeAndOnTheSupertypeOtherwise() {
+    assertMessages(
+        Map.of(
+            "SPLIT",
+            """
+            incompatible nullability in type argument for A of Pair and 1 other differing position: source has @Nullable String where target requires String
+                source:           Sub<@Nullable String>
+                                      ^^^^^^^^^^^^^^^^
+                                      1
+                source supertype: Pair<@Nullable String, List<@Nullable String>>
+                                                              ^^^^^^^^^^^^^^^^
+                                                              2
+                target:           Pair<String, List<String>>
+                                       ^^^^^^       ^^^^^^
+                                       1            2
+             \s
+                1. path: type argument for A of Pair
+                   source: @Nullable String
+                   target: String
+             \s
+                2. path: type argument for B of Pair -> type argument for E of List
+                   source: @Nullable String
+                   target: String
+            """,
+            "SPLIT_ONE_LEVEL_DOWN",
+            """
+            incompatible nullability in type argument for A of Pair -> type argument for E of List and 1 other differing position: source has @Nullable String where target requires String
+                source:           ListSub<@Nullable String>
+                                          ^^^^^^^^^^^^^^^^
+                                          1
+                source supertype: Pair<List<@Nullable String>, List<@Nullable String>>
+                                                                    ^^^^^^^^^^^^^^^^
+                                                                    2
+                target:           Pair<List<String>, List<String>>
+                                            ^^^^^^        ^^^^^^
+                                            1             2
+             \s
+                1. path: type argument for A of Pair -> type argument for E of List
+                   source: @Nullable String
+                   target: String
+             \s
+                2. path: type argument for B of Pair -> type argument for E of List
+                   source: @Nullable String
+                   target: String
+            """,
+            "INTERSECTION",
+            """
+            incompatible nullability in type argument for T of A and 1 other differing position: source has @Nullable String where target requires String
+                source:           B<@Nullable String>
+                                    ^^^^^^^^^^^^^^^^
+                                    1
+                source supertype: D<@Nullable String>
+                                    ^^^^^^^^^^^^^^^^
+                                    2
+                target:           A<String> & D<String>
+             \s
+                1. path: type argument for T of A
+                   source: @Nullable String
+                   target: String
+             \s
+                2. path: type argument for T of D
+                   source: @Nullable String
+                   target: String
+            """,
+            "INTERSECTION_REVERSED",
+            """
+            incompatible nullability in type argument for T of D and 1 other differing position: source has @Nullable String where target requires String
+                source:           C<@Nullable String>
+                                    ^^^^^^^^^^^^^^^^
+                                    2
+                source supertype: D<@Nullable String>
+                                    ^^^^^^^^^^^^^^^^
+                                    1
+                target:           D<String> & A<String>
+             \s
+                1. path: type argument for T of D
+                   source: @Nullable String
+                   target: String
+             \s
+                2. path: type argument for T of A
+                   source: @Nullable String
+                   target: String
+            """),
+        """
+        interface Pair<A extends @Nullable Object, B extends @Nullable Object> {}
+        static class Sub<T extends @Nullable Object> implements Pair<T, List<@Nullable String>> {}
+        static void takePair(Pair<String, List<String>> p) {}
+        void split(Sub<@Nullable String> s) {
+          // BUG: Diagnostic matches: SPLIT
+          takePair(s);
+        }
+        static class ListSub<T extends @Nullable Object>
+            implements Pair<List<T>, List<@Nullable String>> {}
+        static void takeListPair(Pair<List<String>, List<String>> p) {}
+        void splitOneLevelDown(ListSub<@Nullable String> s) {
+          // BUG: Diagnostic matches: SPLIT_ONE_LEVEL_DOWN
+          takeListPair(s);
+        }
+        interface A<T extends @Nullable Object> {}
+        interface D<T extends @Nullable Object> {}
+        static class B<X extends @Nullable Object> implements A<X>, D<@Nullable String> {}
+        static class C<X extends @Nullable Object> implements D<@Nullable String>, A<X> {}
+        static void intersection(Object o) {
+          var x = (A<String> & D<String>) o;
+          // BUG: Diagnostic matches: INTERSECTION
+          x = new B<@Nullable String>();
+        }
+        static void intersectionReversed(Object o) {
+          var x = (D<String> & A<String>) o;
+          // BUG: Diagnostic matches: INTERSECTION_REVERSED
+          x = new C<@Nullable String>();
+        }
+        """);
+  }
+
   // The written source is the capture of ? extends A<@Nullable String>, while the comparison steps
   // into B; the type argument of A is not the one compared, so the source line gets no caret.
   @Test
@@ -351,8 +468,11 @@ public class ViewedSourceTests extends MismatchMessageTestBase {
         """);
   }
 
-  // Below the root of the type, the source line of BELOW_ROOT gets no caret and no source supertype
-  // line (#2197).
+  // Below the root of the type, the source lines of the BELOW_ROOT keys get no caret and no
+  // source supertype line (#2197).
+  // The check compares the bound of BELOW_THE_IMPLICIT_BOUND_OF_A_SUBCLASS and
+  // BELOW_ROOT_BELOW_THE_IMPLICIT_BOUND_OF_A_SUBCLASS as Holder declares it, where NonNullHolder
+  // declares a non-null one, and reports a false positive (#2206).
   @Test
   public void aWildcardFromTheSubclassDeclarationIsNamedOnlyWhereALinePrintsIt() {
     assertMessages(
@@ -384,6 +504,50 @@ public class ViewedSourceTests extends MismatchMessageTestBase {
                 target: List<? extends Base<? extends List<? extends Object>>>
                                                                      ^^^^^^
                 note: the unbounded wildcard ? in the source has the upper bound @Nullable Object (JLS 5.1.10)
+            """,
+            "BELOW_THE_IMPLICIT_BOUND",
+            """
+            incompatible nullability in type argument for B of Base -> upper bound of wildcard -> type argument for E of Holder -> upper bound of wildcard -> type argument for E of List: source has @Nullable String where target requires String
+                source:           HolderSub
+                source supertype: Base<Holder<?>>
+                                              ^
+                target:           Base<? extends Holder<? extends List<String>>>
+                                                                       ^^^^^^
+                note: the unbounded wildcard ? in Holder<?> has the upper bound of type parameter E of Holder, which is List<@Nullable String> (JLS 5.1.10)
+            """,
+            "BELOW_THE_IMPLICIT_BOUND_INSIDE_A_MAP",
+            """
+            incompatible nullability in type argument for B of Base -> upper bound of wildcard -> type argument for V of Map -> upper bound of wildcard -> type argument for E of Holder -> upper bound of wildcard -> type argument for E of List: source has @Nullable String where target requires String
+                source:           MapOfHolderSub
+                source supertype: Base<Map<String, Holder<?>>>
+                                                          ^
+                target:           Base<? extends Map<String, ? extends Holder<? extends List<String>>>>
+                                                                                             ^^^^^^
+                note: the unbounded wildcard ? in Holder<?> has the upper bound of type parameter E of Holder, which is List<@Nullable String> (JLS 5.1.10)
+            """,
+            "BELOW_THE_IMPLICIT_BOUND_OF_A_SUBCLASS",
+            """
+            incompatible nullability in type argument for B of Base -> upper bound of wildcard -> type argument for E of Holder -> upper bound of wildcard -> type argument for E of List: source has @Nullable String where target requires String
+                source:           NonNullHolderSub
+                source supertype: Base<NonNullHolder<?>>
+                                                     ^
+                target:           Base<? extends Holder<? extends List<String>>>
+                                                                       ^^^^^^
+            """,
+            "BELOW_ROOT_BELOW_THE_IMPLICIT_BOUND",
+            """
+            incompatible nullability in type argument for E of List -> upper bound of wildcard -> type argument for B of Base -> upper bound of wildcard -> type argument for E of Holder -> upper bound of wildcard -> type argument for E of List: source has @Nullable String where target requires String
+                source: List<HolderSub>
+                target: List<? extends Base<? extends Holder<? extends List<String>>>>
+                                                                            ^^^^^^
+                note: the unbounded wildcard ? in the source has the upper bound List<@Nullable String> (JLS 5.1.10)
+            """,
+            "BELOW_ROOT_BELOW_THE_IMPLICIT_BOUND_OF_A_SUBCLASS",
+            """
+            incompatible nullability in type argument for E of List -> upper bound of wildcard -> type argument for B of Base -> upper bound of wildcard -> type argument for E of Holder -> upper bound of wildcard -> type argument for E of List: source has @Nullable String where target requires String
+                source: List<NonNullHolderSub>
+                target: List<? extends Base<? extends Holder<? extends List<String>>>>
+                                                                            ^^^^^^
             """),
         """
         static class Base<B> {}
@@ -403,6 +567,35 @@ public class ViewedSourceTests extends MismatchMessageTestBase {
         void belowRoot(List<ListSub> l) {
           // BUG: Diagnostic matches: BELOW_ROOT
           takeList(l);
+        }
+        static class Holder<E extends List<@Nullable String>> {}
+        static class HolderSub extends Base<Holder<?>> {}
+        static void takeHolder(Base<? extends Holder<? extends List<String>>> b) {}
+        void belowTheImplicitBound(HolderSub s) {
+          // BUG: Diagnostic matches: BELOW_THE_IMPLICIT_BOUND
+          takeHolder(s);
+        }
+        static class MapOfHolderSub extends Base<Map<String, Holder<?>>> {}
+        static void takeMapOfHolder(
+            Base<? extends Map<String, ? extends Holder<? extends List<String>>>> b) {}
+        void belowTheImplicitBoundInsideAMap(MapOfHolderSub s) {
+          // BUG: Diagnostic matches: BELOW_THE_IMPLICIT_BOUND_INSIDE_A_MAP
+          takeMapOfHolder(s);
+        }
+        static class NonNullHolder<E extends List<String>> extends Holder<E> {}
+        static class NonNullHolderSub extends Base<NonNullHolder<?>> {}
+        void belowTheImplicitBoundOfASubclass(NonNullHolderSub s) {
+          // BUG: Diagnostic matches: BELOW_THE_IMPLICIT_BOUND_OF_A_SUBCLASS
+          takeHolder(s);
+        }
+        static void takeListOfHolder(List<? extends Base<? extends Holder<? extends List<String>>>> l) {}
+        void belowRootBelowTheImplicitBound(List<HolderSub> l) {
+          // BUG: Diagnostic matches: BELOW_ROOT_BELOW_THE_IMPLICIT_BOUND
+          takeListOfHolder(l);
+        }
+        void belowRootBelowTheImplicitBoundOfASubclass(List<NonNullHolderSub> l) {
+          // BUG: Diagnostic matches: BELOW_ROOT_BELOW_THE_IMPLICIT_BOUND_OF_A_SUBCLASS
+          takeListOfHolder(l);
         }
         """);
   }

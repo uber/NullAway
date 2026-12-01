@@ -265,6 +265,10 @@ public class NoteTests extends MismatchMessageTestBase {
         """);
   }
 
+  // SubBox and SubSubBox bound T by a non-null Object, while the check compares the @Nullable
+  // bound of Box and reports a false positive (#2206), so CAPTURED_IN_A_SUBCLASS and
+  // CAPTURED_TWO_SUBCLASSES_DOWN get no note, as a note naming their own T would contradict the
+  // first line.
   @Test
   public void aCapturedWildcardNamesTheTypeParameterOnlyWhereItInstantiatesIt() {
     assertMessages(
@@ -285,7 +289,14 @@ public class NoteTests extends MismatchMessageTestBase {
                                ^^^^^^^^^^^^
                 target: Box<? extends Object>
                                       ^^^^^^
-                note: capture of ? is a captured wildcard whose upper bound is @Nullable Object (JLS 5.1.10)
+            """,
+            "CAPTURED_TWO_SUBCLASSES_DOWN",
+            """
+            incompatible nullability in type argument for T of Box -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                source: SubSubBox<capture of ?>
+                                  ^^^^^^^^^^^^
+                target: Box<? extends Object>
+                                      ^^^^^^
             """,
             "CAPTURED_WHERE_WRITTEN",
             """
@@ -315,6 +326,14 @@ public class NoteTests extends MismatchMessageTestBase {
                    source: @Nullable Object
                    target: Object
                    note: capture of ? is a captured wildcard whose upper bound is @Nullable Object (JLS 5.1.10)
+            """,
+            "SUBSTITUTED_WITH_A_BOUND_ON_ANOTHER_CAPTURE",
+            """
+            incompatible nullability in type argument for V of Map -> upper bound of wildcard: source has @Nullable List<capture of ?> where target requires List<?>
+                source: Map<capture of ?, capture of ?>
+                                          ^^^^^^^^^^^^
+                target: Map<?, ? extends List<?>>
+                                         ^^^^^^^
             """,
             "EARLIER_VIEW",
             """
@@ -370,6 +389,14 @@ public class NoteTests extends MismatchMessageTestBase {
           // BUG: Diagnostic matches: CAPTURED_IN_A_SUBCLASS
           takeBox(makeSubBox());
         }
+        static class SubSubBox<T> extends SubBox<T> {}
+        static SubSubBox<?> makeSubSubBox() {
+          throw new RuntimeException();
+        }
+        void capturedTwoSubclassesDown() {
+          // BUG: Diagnostic matches: CAPTURED_TWO_SUBCLASSES_DOWN
+          takeBox(makeSubSubBox());
+        }
         void capturedWhereWritten() {
           // BUG: Diagnostic matches: CAPTURED_WHERE_WRITTEN
           takeBox(make());
@@ -382,12 +409,107 @@ public class NoteTests extends MismatchMessageTestBase {
           // BUG: Diagnostic matches: SUBSTITUTED_INTO_ANOTHER_CLASS
           takeMap(duplicate(l));
         }
+        static class Dep<A extends @Nullable Object, B extends @Nullable List<A>> {}
+        static Dep<?, ?> makeDep() {
+          throw new RuntimeException();
+        }
+        static <X extends @Nullable Object, Y extends @Nullable List<X>> Map<X, Y> toMap(Dep<X, Y> d) {
+          throw new RuntimeException();
+        }
+        static void takeMapOfLists(Map<?, ? extends List<?>> m) {}
+        void substitutedWithABoundOnAnotherCapture() {
+          // BUG: Diagnostic matches: SUBSTITUTED_WITH_A_BOUND_ON_ANOTHER_CAPTURE
+          takeMapOfLists(toMap(makeDep()));
+        }
         static void takeCollection(Collection<? extends Object> c) {}
         void substitutedAfterAnEarlierView(List<?> l) {
           // BUG: Diagnostic matches: EARLIER_VIEW
           takeCollection(l);
           // BUG: Diagnostic matches: SUBSTITUTED_AFTER_AN_EARLIER_VIEW
           takeMap(duplicate(l));
+        }
+        """);
+  }
+
+  @Test
+  public void aNoteSaysTheClassOfTheTypeParameterItNamesIsUnannotatedForEveryKindOfWildcard() {
+    assertMessages(
+        Map.of(
+            "UNBOUNDED",
+            """
+            incompatible nullability in type argument for T of Legacy -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                source: Legacy<?>
+                               ^
+                target: Legacy<? extends Object>
+                                         ^^^^^^
+                note: the unbounded wildcard ? in Legacy<?> has the upper bound of type parameter T of Legacy, which is @Nullable Object (JLS 5.1.10), and Legacy is unannotated
+            """,
+            "UNBOUNDED_IN_AN_ASSIGNMENT",
+            """
+            incompatible nullability in type argument for T of Legacy -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                source: Legacy<?>
+                               ^
+                target: Legacy<? extends Object>
+                                         ^^^^^^
+                note: the unbounded wildcard ? in Legacy<?> has the upper bound of type parameter T of Legacy, which is @Nullable Object (JLS 5.1.10), and Legacy is unannotated
+            """,
+            "SUPER_BOUNDED",
+            """
+            incompatible nullability in type argument for T of Legacy -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                source: Legacy<? super String>
+                               ^^^^^^^^^^^^^^
+                target: Legacy<? extends Object>
+                                         ^^^^^^
+                note: the wildcard ? super String in Legacy<? super String> has no upper bound of its own; its upper bound is the bound of type parameter T of Legacy, which is @Nullable Object (JLS 5.1.10), and Legacy is unannotated
+            """,
+            "CAPTURED",
+            """
+            incompatible nullability in type argument for T of Legacy -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                source: Legacy<capture of ?>
+                               ^^^^^^^^^^^^
+                target: Legacy<? extends Object>
+                                         ^^^^^^
+                note: capture of ? is the captured type argument for T of Legacy, whose upper bound is @Nullable Object (JLS 5.1.10), and Legacy is unannotated
+            """,
+            "ANNOTATED",
+            """
+            incompatible nullability in type argument for T of Box -> upper bound of wildcard: source has @Nullable Object where target requires Object
+                source: Box<?>
+                            ^
+                target: Box<? extends Object>
+                                      ^^^^^^
+                note: the unbounded wildcard ? in Box<?> has the upper bound of type parameter T of Box, which is @Nullable Object (JLS 5.1.10)
+            """),
+        """
+        @NullUnmarked
+        static class Legacy<T> {}
+        @NullUnmarked
+        static Legacy<?> makeLegacy() {
+          throw new RuntimeException();
+        }
+        static void takeLegacy(Legacy<? extends Object> l) {}
+        void unbounded(Legacy<?> l) {
+          // BUG: Diagnostic matches: UNBOUNDED
+          takeLegacy(l);
+        }
+        void unboundedInAnAssignment(Legacy<?> l) {
+          // BUG: Diagnostic matches: UNBOUNDED_IN_AN_ASSIGNMENT
+          Legacy<? extends Object> x = l;
+          x.hashCode();
+        }
+        void superBounded(Legacy<? super String> l) {
+          // BUG: Diagnostic matches: SUPER_BOUNDED
+          takeLegacy(l);
+        }
+        void captured() {
+          // BUG: Diagnostic matches: CAPTURED
+          takeLegacy(makeLegacy());
+        }
+        static class Box<T extends @Nullable Object> {}
+        static void takeBox(Box<? extends Object> b) {}
+        void annotated(Box<?> b) {
+          // BUG: Diagnostic matches: ANNOTATED
+          takeBox(b);
         }
         """);
   }
@@ -551,6 +673,88 @@ public class NoteTests extends MismatchMessageTestBase {
         void captureOfAnotherTypeInBound() {
           // BUG: Diagnostic matches: CAPTURE_OF_ANOTHER_TYPE_IN_BOUND
           takeDep(depOf(makeList()));
+        }
+        """);
+  }
+
+  @Test
+  public void
+      aCapturedWildcardGetsNoNoteWhereItsBoundWouldPrintACaptureInsideAnArrayOrAnEnclosingType() {
+    assertMessages(
+        Map.of(
+            "TYPE_PARAMETER_IN_AN_ARRAY",
+            """
+            incompatible nullability in type argument for B of ArrayDep -> upper bound of wildcard: source has @Nullable List<capture of ? []> where target requires List<?>
+                source: ArrayDep<capture of ?, capture of ?>
+                                               ^^^^^^^^^^^^
+                target: ArrayDep<?, ? extends List<?>>
+                                              ^^^^^^^
+                note: capture of ? is the captured type argument for B of ArrayDep, whose upper bound is @Nullable List<A []> (JLS 5.1.10)
+            """,
+            "CAPTURE_IN_AN_ARRAY",
+            """
+            incompatible nullability in type argument for B of ArrayDep -> upper bound of wildcard: source has @Nullable List<List<capture of ?> []> where target requires List<?>
+                source: ArrayDep<List<capture of ?>, capture of ?>
+                                                     ^^^^^^^^^^^^
+                target: ArrayDep<?, ? extends List<?>>
+                                              ^^^^^^^
+            """,
+            "CAPTURE_IN_A_TWO_DIMENSIONAL_ARRAY",
+            """
+            incompatible nullability in type argument for B of Array2Dep -> upper bound of wildcard: source has @Nullable List<List<capture of ?> [] []> where target requires List<?>
+                source: Array2Dep<List<capture of ?>, capture of ?>
+                                                      ^^^^^^^^^^^^
+                target: Array2Dep<?, ? extends List<?>>
+                                               ^^^^^^^
+            """,
+            "CAPTURE_IN_AN_ENCLOSING_TYPE",
+            """
+            incompatible nullability in type argument for B of Dep2 -> upper bound of wildcard: source has Outer2<List<capture of ?>>.@Nullable In where target requires Outer2<?>.In
+                source: Dep2<List<capture of ?>, capture of ?>
+                                                 ^^^^^^^^^^^^
+                target: Dep2<?, ? extends Outer2<?>.In>
+                                          ^^^^^^^^^^^^
+            """),
+        """
+        static class ArrayDep<A extends @Nullable Object, B extends @Nullable List<A[]>> {}
+        static ArrayDep<?, ?> makeArrayDep() {
+          throw new RuntimeException();
+        }
+        static void takeArrayDep(ArrayDep<?, ? extends List<?>> d) {}
+        void typeParameterInAnArray() {
+          // BUG: Diagnostic matches: TYPE_PARAMETER_IN_AN_ARRAY
+          takeArrayDep(makeArrayDep());
+        }
+        static List<?> makeList() {
+          throw new RuntimeException();
+        }
+        static <T extends @Nullable Object> ArrayDep<T, ?> arrayDepOf(T t) {
+          throw new RuntimeException();
+        }
+        void captureInAnArrayInBound() {
+          // BUG: Diagnostic matches: CAPTURE_IN_AN_ARRAY
+          takeArrayDep(arrayDepOf(makeList()));
+        }
+        static class Array2Dep<A extends @Nullable Object, B extends @Nullable List<A[][]>> {}
+        static <T extends @Nullable Object> Array2Dep<T, ?> array2DepOf(T t) {
+          throw new RuntimeException();
+        }
+        static void takeArray2Dep(Array2Dep<?, ? extends List<?>> d) {}
+        void captureInATwoDimensionalArrayInBound() {
+          // BUG: Diagnostic matches: CAPTURE_IN_A_TWO_DIMENSIONAL_ARRAY
+          takeArray2Dep(array2DepOf(makeList()));
+        }
+        static class Outer2<Q extends @Nullable Object> {
+          class In {}
+        }
+        static class Dep2<A extends @Nullable Object, B extends Outer2<A>.@Nullable In> {}
+        static <T extends @Nullable Object> Dep2<T, ?> dep2Of(T t) {
+          throw new RuntimeException();
+        }
+        static void takeDep2(Dep2<?, ? extends Outer2<?>.In> d) {}
+        void captureInAnEnclosingTypeInBound() {
+          // BUG: Diagnostic matches: CAPTURE_IN_AN_ENCLOSING_TYPE
+          takeDep2(dep2Of(makeList()));
         }
         """);
   }

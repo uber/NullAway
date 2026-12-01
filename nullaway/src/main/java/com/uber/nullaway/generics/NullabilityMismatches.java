@@ -42,7 +42,10 @@ final class NullabilityMismatches {
     SAME,
     /** A subtype of the target node, as under an upper bound or for the element of an array. */
     SUBTYPE,
-    /** A supertype of the target node, which is the lower bound of a {@code ? super} wildcard. */
+    /**
+     * A supertype of the target node, as at the lower bound of a {@code ? super} wildcard and at
+     * the positions compared inside it.
+     */
     SUPERTYPE;
 
     /** Returns the relation with the two sides swapped. */
@@ -68,12 +71,12 @@ final class NullabilityMismatches {
    * @param viewedSource the source viewed as the class the target names at the root, where the
    *     check compared that view rather than the written source, or {@code null}
    * @param viewCaret where the source's caret goes in {@code viewedSource}, or {@code null}
-   * @param sourcePrintedNode the node under {@code sourceCaret}; where there is no such caret, the
-   *     deepest node the compared view of the source prints. It is the wildcard itself where the
-   *     node at fault lies below a bound the wildcard leaves implicit
-   * @param sourceHiddenBound the upper bound the check compared for the wildcard under {@code
-   *     sourceCaret} and the steps it took into that bound, where the printer does not show that
-   *     bound; {@code null} otherwise
+   * @param sourcePrintedNode the deepest node of the compared source a printer shows, which is the
+   *     node under {@code sourceCaret} or {@code viewCaret} where there is one. It is the wildcard
+   *     itself where the node at fault lies below a bound the wildcard leaves implicit
+   * @param sourceHiddenBound the upper bound the check compared for the wildcard {@code
+   *     sourcePrintedNode} and the steps it took into that bound, where the printer does not show
+   *     that bound; {@code null} otherwise
    */
   record Mismatch(
       Relation relation,
@@ -111,14 +114,8 @@ final class NullabilityMismatches {
    *
    * @param declared the node of the declared supertype where the comparison stands, for {@code
    *     DECLARED} only
-   * @param hidden the bound below {@code node} the comparison went into, for {@code HIDDEN} only
    */
-  private record Track(
-      State state,
-      Type node,
-      TypePath path,
-      @Nullable Type declared,
-      @Nullable HiddenBound hidden) {
+  private record Track(State state, Type node, TypePath path, @Nullable Type declared) {
 
     enum State {
       LOCATED,
@@ -128,12 +125,12 @@ final class NullabilityMismatches {
     }
 
     static Track located(Type node, TypePath path) {
-      return new Track(State.LOCATED, node, path, null, null);
+      return new Track(State.LOCATED, node, path, null);
     }
 
     /** Returns the track where the comparison leaves the written type at {@code track}. */
     static Track lost(Track track) {
-      return new Track(State.LOST, track.node(), track.path(), null, null);
+      return new Track(State.LOST, track.node(), track.path(), null);
     }
 
     /** Returns where a caret goes for this track, or {@code null} where it gets none. */
@@ -152,7 +149,11 @@ final class NullabilityMismatches {
    *     that view is the written source itself
    * @param view where the comparison stands in {@code viewedSource}, or {@code null} where there is
    *     no such view
-   * @param sourceShown the deepest node of the compared source a printer would show
+   * @param sourceShown the deepest node of the compared source a printer would show: below a bound
+   *     the printer does not show, the wildcard that hides it
+   * @param hiddenBound the bound below {@code sourceShown} the comparison went into, and the steps
+   *     it took there, or {@code null} where it has not gone below such a bound; once set, no later
+   *     step moves {@code sourceShown}
    * @param swapped whether the visitor's left side is the source, as inside the lower bound of a
    *     {@code ? super} wildcard, where the check asks whether that bound is a subtype of the
    *     source
@@ -164,6 +165,7 @@ final class NullabilityMismatches {
       @Nullable Type viewedSource,
       @Nullable Track view,
       Type sourceShown,
+      @Nullable HiddenBound hiddenBound,
       boolean swapped) {}
 
   private Frame frame;
@@ -187,6 +189,7 @@ final class NullabilityMismatches {
             null,
             null,
             sourceType,
+            null,
             false);
   }
 
@@ -233,6 +236,7 @@ final class NullabilityMismatches {
             viewedSource,
             view,
             frame.sourceShown(),
+            frame.hiddenBound(),
             frame.swapped());
     return saved;
   }
@@ -265,7 +269,7 @@ final class NullabilityMismatches {
     Type view = TypeSubstitutionUtils.asSuper(types, declared, viewClass, config);
     return view == null
         ? Track.lost(track) // diff-coverage: ignore -- a view is a supertype
-        : new Track(Track.State.DECLARED, track.node(), track.path(), view, null);
+        : new Track(Track.State.DECLARED, track.node(), track.path(), view);
   }
 
   /** Steps into type argument {@code index} of {@code lhs} and of {@code rhsView}. */
@@ -334,6 +338,7 @@ final class NullabilityMismatches {
             frame.viewedSource(),
             frame.view(),
             frame.sourceShown(),
+            frame.hiddenBound(),
             !frame.swapped());
     return saved;
   }
@@ -359,8 +364,8 @@ final class NullabilityMismatches {
             source.caret(),
             frame.viewedSource(),
             view == null ? null : view.caret(),
-            source.caret() != null ? source.node() : frame.sourceShown(),
-            source.hidden()));
+            frame.sourceShown(),
+            frame.hiddenBound()));
   }
 
   /**
@@ -390,16 +395,30 @@ final class NullabilityMismatches {
     Track source = saved.source();
     Track view = saved.view();
     Type sourceShown = saved.sourceShown();
+    HiddenBound hiddenBound = saved.hiddenBound();
     if (sourceStep != null) {
       source = follow(source, sourceStep);
       view = view == null ? null : follow(view, sourceStep);
-      if (isShown(sourceStep.kind(), sourceStep.parent())) {
+      if (hiddenBound != null) {
+        hiddenBound =
+            new HiddenBound(
+                hiddenBound.bound(), hiddenBound.steps().then(comparedStep(sourceStep)));
+      } else if (isShown(sourceStep.kind(), sourceStep.parent())) {
         sourceShown = sourceStep.child();
+      } else {
+        hiddenBound = new HiddenBound(sourceStep.child(), TypePath.root());
       }
     }
     frame =
         new Frame(
-            targetSteps, target, source, saved.viewedSource(), view, sourceShown, saved.swapped());
+            targetSteps,
+            target,
+            source,
+            saved.viewedSource(),
+            view,
+            sourceShown,
+            hiddenBound,
+            saved.swapped());
     return saved;
   }
 
@@ -432,16 +451,7 @@ final class NullabilityMismatches {
    */
   private static Track follow(Track track, ComparisonStep step) {
     return switch (track.state()) {
-      case HIDDEN -> {
-        HiddenBound hidden = castToNonNull(track.hidden());
-        yield new Track(
-            Track.State.HIDDEN,
-            track.node(),
-            track.path(),
-            null,
-            new HiddenBound(hidden.bound(), hidden.steps().then(comparedStep(step))));
-      }
-      case LOST -> track;
+      case HIDDEN, LOST -> track;
       case DECLARED -> followDeclared(track, step);
       case LOCATED -> {
         Track child = childByPosition(track, step);
@@ -459,7 +469,7 @@ final class NullabilityMismatches {
    */
   private static @Nullable Track childByPosition(Track track, ComparisonStep step) {
     Type node = track.node();
-    if (!isOfSteppedFromClass(node, step)) {
+    if (!hasClassOfParent(node, step)) {
       return null;
     }
     Type child = TypePath.childAt(node, step.kind(), step.index());
@@ -469,20 +479,15 @@ final class NullabilityMismatches {
     // the upper bound of `?` and `? super X` is not printed, so the caret stays on the wildcard
     return step.kind() == TypePath.Step.Kind.WILDCARD_UPPER_BOUND
             && GenericsUtils.asWildcard(node) != null
-        ? new Track(
-            Track.State.HIDDEN,
-            node,
-            track.path(),
-            null,
-            new HiddenBound(step.child(), TypePath.root()))
+        ? new Track(Track.State.HIDDEN, node, track.path(), null)
         : null;
   }
 
   /**
-   * Whether {@code node} is of the class the comparison stepped from, where {@code step} goes into
-   * a type argument or an enclosing type; other steps descend from a node of any class.
+   * Whether {@code node} has the class of {@code step}'s parent, where {@code step} goes into a
+   * type argument or an enclosing type; other steps descend from a node of any class.
    */
-  private static boolean isOfSteppedFromClass(Type node, ComparisonStep step) {
+  private static boolean hasClassOfParent(Type node, ComparisonStep step) {
     return switch (step.kind()) {
       case TYPE_ARGUMENT, ENCLOSING_TYPE -> step.parent().tsym.equals(node.tsym);
       case WILDCARD_UPPER_BOUND, WILDCARD_LOWER_BOUND, ARRAY_ELEMENT -> true;
@@ -504,7 +509,7 @@ final class NullabilityMismatches {
     }
     Type declared = castToNonNull(track.declared());
     Type child =
-        isOfSteppedFromClass(declared, step)
+        hasClassOfParent(declared, step)
             ? TypePath.childAt(declared, step.kind(), step.index())
             : null; // diff-coverage: ignore -- the view has this shape
     if (child == null) {
@@ -518,7 +523,7 @@ final class NullabilityMismatches {
             : null;
     return written != null
         ? written
-        : new Track(Track.State.DECLARED, track.node(), track.path(), child, null);
+        : new Track(Track.State.DECLARED, track.node(), track.path(), child);
   }
 
   /**

@@ -55,6 +55,35 @@ public class LowerBoundAndRawSourceTests extends MismatchMessageTestBase {
   }
 
   @Test
+  public void eachNumberedLowerBoundDifferenceSaysTheTargetRequiresASupertype() {
+    assertMessage(
+        """
+        incompatible nullability in type argument for K of Map -> lower bound of wildcard and 1 other differing position: source has String where target requires a supertype of @Nullable String
+            source: Map<? super String, ? super String>
+                                ^^^^^^          ^^^^^^
+                                1               2
+            target: Map<? super @Nullable String, ? super @Nullable String>
+                                ^^^^^^^^^^^^^^^^          ^^^^^^^^^^^^^^^^
+                                1                         2
+         \s
+            1. path: type argument for K of Map -> lower bound of wildcard
+               source: String
+               target: a supertype of @Nullable String
+         \s
+            2. path: type argument for V of Map -> lower bound of wildcard
+               source: String
+               target: a supertype of @Nullable String
+        """,
+        """
+        static void takeLower(Map<? super @Nullable String, ? super @Nullable String> m) {}
+        void numberedLower(Map<? super String, ? super String> m) {
+          // BUG: Diagnostic matches: MESSAGE
+          takeLower(m);
+        }
+        """);
+  }
+
+  @Test
   public void aRawTypeOnEitherSideIsAcceptedWithNoMismatchToReport() {
     makeHelper()
         .addSourceLines(
