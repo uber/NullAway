@@ -19,7 +19,9 @@
 // This is an aggregate inventory: individual component terms apply only to
 // artifacts containing that component, as explained in THIRD_PARTY.md.
 // Vanniktech's JavadocJar extends Zip rather than Gradle's Jar.
-tasks.withType(Zip).matching { it instanceof Jar || it.name == 'plainJavadocJar' }.configureEach {
+tasks.withType(Zip).matching {
+    it instanceof Jar || it.name == 'plainJavadocJar'
+}.configureEach {
     from(rootProject.file('LICENSE.txt')) {
         into 'META-INF'
         duplicatesStrategy = DuplicatesStrategy.EXCLUDE
@@ -36,7 +38,12 @@ tasks.withType(Zip).matching { it instanceof Jar || it.name == 'plainJavadocJar'
         into 'META-INF/licenses'
         duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     }
-    filesMatching(['META-INF/LICENSE.txt', 'META-INF/NOTICE', 'META-INF/THIRD_PARTY.md', 'META-INF/licenses/**']) { details ->
+    filesMatching([
+        'META-INF/LICENSE.txt',
+        'META-INF/NOTICE',
+        'META-INF/THIRD_PARTY.md',
+        'META-INF/licenses/**'
+    ]) { details ->
         // Fat JARs can include our own project JARs as well as upstream ones.
         // Keep one canonical project copy; originals remain per dependency.
         def projectFile = rootProject.file(details.path.substring('META-INF/'.length()))
