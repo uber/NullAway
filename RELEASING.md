@@ -41,6 +41,24 @@ ORG_GRADLE_PROJECT_RELEASE_SIGNING_ENABLED=false ./gradlew publishToMavenLocal
  7. Continue to release instructions below
 
 
+Licensing review before release
+===============================
+
+Before preparing a release candidate:
+
+1. Run the license/header checks documented in [CONTRIBUTING.md](CONTRIBUTING.md).
+2. Resolve the outstanding provenance, generated-model licensing, and shaded
+   dependency review items in [THIRD_PARTY.md](THIRD_PARTY.md) with the project's
+   release/legal reviewers. A passing header check is not release approval.
+3. Verify that the source distribution includes `LICENSE.txt`, `NOTICE`,
+   `THIRD_PARTY.md`, and `licenses/`, and retains upstream source notices.
+4. Inspect every published binary, source, and Javadoc JAR for the matching
+   `META-INF/LICENSE.txt`, `META-INF/NOTICE`, `META-INF/THIRD_PARTY.md`, and
+   `META-INF/licenses/` entries. For shaded artifacts also inspect
+   `META-INF/dependency-licenses/DEPENDENCIES.txt`, verify every bundled
+   dependency's applicable license/notice text is present, and meet any source
+   availability obligations. Verify the generated POM's Apache license metadata.
+
 Releasing
 =========
 

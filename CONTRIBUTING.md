@@ -18,7 +18,7 @@ limitations under the License.
 Contributing to NullAway
 =======================
 
-Uber welcomes contributions of all kinds and sizes. This includes everything from simple bug reports to large features.
+Apache NullAway welcomes contributions of all kinds and sizes. This includes everything from simple bug reports to large features.
 
 Workflow
 --------
@@ -77,7 +77,48 @@ DOs and DON'Ts
 * DO include tests when adding new features. When fixing bugs, start with adding a test that highlights how the current behavior is broken.
 * DO keep the discussions focused. When a new or related topic comes up it's often better to create new issue than to side track the discussion.
 
-* DON'T submit PRs that alter licensing related files or headers. If you believe there's a problem with them, file an issue and we'll be happy to discuss it.
+* DON'T remove third-party copyright notices or relicense copied code. Discuss licensing changes with the project maintainers and update the inventory when adding third-party material.
+
+Licensing and header checks
+---------------------------
+
+Use the standard ASF contributor header for new first-party files. Contributions
+are governed by the [ASF contributor agreements](https://www.apache.org/licenses/contributor-agreements.html).
+Do not replace existing third-party notices with an ASF header.
+
+Run the same checks as the `Apache license headers` CI job:
+
+```bash
+python -B -m unittest discover -s scripts -p 'test_*license*.py'
+python scripts/update_license_headers.py --check
+python scripts/check_licenses.py
+```
+
+The RAT check needs Python 3, Git and Java 11 or newer. On first use it downloads
+Apache RAT 0.16.1 from Maven Central and verifies its pinned SHA-256; subsequent
+runs recheck the cached JAR. It scans current working-tree versions of **tracked**
+files, including hidden directories, and writes `build/license-check/rat-report.xml`.
+Add new files to Git before checking them. It never scans local build outputs or
+untracked scratch directories. Missing or unapproved licenses fail the check.
+
+`config/license-exclusions.txt` documents the narrow exclusions for legal texts,
+binary resources, strict JSON and upstream patches. Do not exclude source-file
+extensions or new modules to silence failures. When adding third-party content,
+update [THIRD_PARTY.md](THIRD_PARTY.md), the `LICENSE.txt` appendix and the required
+texts in `licenses/`; add only applicable attribution to `NOTICE`.
+
+The migration script's `--check` verifies supported first-party header styles;
+Apache RAT also checks other file formats and recognizes retained third-party
+licenses. Neither check certifies ownership, resolves the model-data licensing
+questions, or audits the final dependency contents of a shaded release.
+
+All Gradle JAR tasks include the project licensing material under `META-INF/`.
+Shadow tasks additionally preserve dependency legal resources in per-artifact
+subdirectories under `META-INF/dependency-licenses/`, with a resolved dependency
+list. After building, run `python scripts/check_jar_licenses.py` to verify the
+legal resources byte-for-byte in built JARs. Review final artifacts using the
+release checklist; preserving these files
+does not by itself resolve every dependency's redistribution obligations.
 
 Code coverage and mutation testing
 ----------------------------------
