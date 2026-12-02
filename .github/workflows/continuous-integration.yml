@@ -27,6 +27,30 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  license-check:
+    name: "Apache license headers"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out NullAway sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Test license tooling
+        run: python -B -m unittest discover -s scripts -p 'test_*license*.py'
+      - name: Check first-party header consistency
+        run: python scripts/update_license_headers.py --check
+      - name: Check licenses with Apache RAT
+        run: python scripts/check_licenses.py
   build:
     name: "Build and test on ${{ matrix.os }}"
     strategy:
@@ -73,6 +97,9 @@ jobs:
           # Keep ordinary macOS and Windows test runs free of JaCoCo instrumentation overhead.
           ORG_GRADLE_PROJECT_enableJacoco: ${{ matrix.os == 'ubuntu-latest' && 'true' || 'false' }}
           ORG_GRADLE_PROJECT_cribro.diffCoverageEnabled: ${{ matrix.os == 'ubuntu-latest' && 'true' || 'false' }}
+      - name: Verify JAR license packaging
+        if: runner.os == 'Linux'
+        run: python scripts/check_jar_licenses.py
       - name: Run shellcheck
         run: ./gradlew shellcheck
         if: runner.os == 'Linux'
