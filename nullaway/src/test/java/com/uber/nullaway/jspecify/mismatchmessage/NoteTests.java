@@ -12,6 +12,412 @@ import org.junit.Test;
  */
 public class NoteTests extends MismatchMessageTestBase {
 
+  @Test
+  public void distinctBoundsWithTheSameSimpleNameDoNotShareProvenance() {
+    makeHelper()
+        .addSourceLines("a/Bound.java", "package a; public class Bound {}")
+        .addSourceLines("b/Bound.java", "package b; public class Bound extends a.Bound {}")
+        .expectErrorMessage(
+            "PACKAGE_SUBCLASS",
+            messageIs(
+                """
+                incompatible nullability in type argument for T of Base -> upper bound of wildcard: source has @Nullable Bound where target requires Bound
+                    source: Sub<?>
+                                ^
+                    target: Base<? extends Bound>
+                                           ^^^^^
+                """))
+        .expectErrorMessage(
+            "PACKAGE_GRANDCHILD",
+            messageIs(
+                """
+                incompatible nullability in type argument for T of Base -> upper bound of wildcard: source has @Nullable Bound where target requires Bound
+                    source: Child<?>
+                                  ^
+                    target: Base<? extends Bound>
+                                           ^^^^^
+                """))
+        .expectErrorMessage(
+            "EQUIVALENT_BOUND",
+            messageIs(
+                """
+                incompatible nullability in type argument for T of Base -> upper bound of wildcard: source has @Nullable Bound where target requires Bound
+                    source: Same<?>
+                                 ^
+                    target: Base<? extends Bound>
+                                           ^^^^^
+                    note: the unbounded wildcard ? in Same<?> has the upper bound of type parameter U of Same, which is @Nullable Bound (JLS 5.1.10)
+                """))
+        .addSourceLines(
+            "Test.java",
+            nullMarkedClass(
+                """
+                static class Base<T extends a.@Nullable Bound> {}
+                static class Sub<U extends b.@Nullable Bound> extends Base<U> {}
+                static class Child<V extends b.@Nullable Bound> extends Sub<V> {}
+                static class Same<U extends a.@Nullable Bound> extends Base<U> {}
+                static void take(Base<? extends a.Bound> value) {}
+                void direct(Sub<?> value) {
+                  // BUG: Diagnostic matches: PACKAGE_SUBCLASS
+                  take(value);
+                }
+                void transitive(Child<?> value) {
+                  // BUG: Diagnostic matches: PACKAGE_GRANDCHILD
+                  take(value);
+                }
+                void equivalent(Same<?> value) {
+                  // BUG: Diagnostic matches: EQUIVALENT_BOUND
+                  take(value);
+                }
+                """))
+        .doTest();
+  }
+
+  @Test
+  public void sameNamedBoundFromANestedSubclassDoesNotSupplyTheNote() {
+    assertMessages(
+        Map.of(
+            "NESTED_SUBCLASS",
+            """
+            incompatible nullability in type argument for T of Base -> upper bound of wildcard: source has @Nullable Limit where target requires Limit
+                source: Sub<?>
+                            ^
+                target: Base<? extends Limit>
+                                       ^^^^^
+            """,
+            "NESTED_GRANDCHILD",
+            """
+            incompatible nullability in type argument for T of Base -> upper bound of wildcard: source has @Nullable Limit where target requires Limit
+                source: Child<?>
+                              ^
+                target: Base<? extends Limit>
+                                       ^^^^^
+            """),
+        """
+        static class One { static class Limit {} }
+        static class Two { static class Limit extends One.Limit {} }
+        static class Base<T extends One.@Nullable Limit> {}
+        static class Sub<U extends Two.@Nullable Limit> extends Base<U> {}
+        static class Child<V extends Two.@Nullable Limit> extends Sub<V> {}
+        static void take(Base<? extends One.Limit> value) {}
+        void direct(Sub<?> value) {
+          // BUG: Diagnostic matches: NESTED_SUBCLASS
+          take(value);
+        }
+        void transitive(Child<?> value) {
+          // BUG: Diagnostic matches: NESTED_GRANDCHILD
+          take(value);
+        }
+        """);
+  }
+
+  @Test
+  public void omitsNoteWhenTheComparedSupertypeLeavesAnEnclosingParameterUnsubstituted() {
+    assertMessage(
+        """
+        incompatible nullability in type argument for T of Base -> upper bound of wildcard: source has @Nullable List<O> where target requires List<String>
+            source: Sub<?>
+                        ^
+            target: Outer<String>.Base<? extends List<String>>
+                                                 ^^^^^^^^^^^^
+        """,
+        """
+        static class Outer<O> { class Base<T extends @Nullable List<O>> {} }
+        static class Sub<U extends @Nullable List<String>> extends Outer<String>.Base<U> {
+          Sub(Outer<String> outer) { outer.super(); }
+        }
+        static void take(Outer<String>.Base<? extends List<String>> value) {}
+        void equivalent(Sub<?> value) {
+          // BUG: Diagnostic matches: MESSAGE
+          take(value);
+        }
+        """);
+  }
+
+  @Test
+  public void equivalentIntersectionBoundsKeepTheNoteRegardlessOfInterfaceOrder() {
+    assertMessages(
+        Map.of(
+            "REORDERED_INTERFACES",
+            """
+            incompatible nullability in type argument for T of Base -> upper bound of wildcard -> type argument for A of Pair -> upper bound of wildcard -> component type: source has @Nullable String where target requires String
+                source: Same<?>
+                             ^
+                target: Base<? extends Pair<? extends String [], ?>>
+                                                      ^^^^^^
+                note: the unbounded wildcard ? in Same<?> has the upper bound of type parameter U of Same, which is Pair<? extends @Nullable String [], ?> & Second & First (JLS 5.1.10)
+            """,
+            "NARROWER_ARRAY_COMPONENT",
+            """
+            incompatible nullability in type argument for T of Base -> upper bound of wildcard -> type argument for A of Pair -> upper bound of wildcard -> component type: source has @Nullable String where target requires String
+                source: Narrow<?>
+                               ^
+                target: Base<? extends Pair<? extends String [], ?>>
+                                                      ^^^^^^
+            """,
+            "ADDITIONAL_INTERSECTION_COMPONENT",
+            """
+            incompatible nullability in type argument for T of Base -> upper bound of wildcard -> type argument for A of Pair -> upper bound of wildcard -> component type: source has @Nullable String where target requires String
+                source: Additional<?>
+                                   ^
+                target: Base<? extends Pair<? extends String [], ?>>
+                                                      ^^^^^^
+            """),
+        """
+        interface Pair<A extends @Nullable Object, B extends @Nullable Object> {}
+        interface First {}
+        interface Second {}
+        interface Extra {}
+        static class Base<T extends Pair<? extends @Nullable String[], ?> & First & Second> {}
+        static class Same<U extends Pair<? extends @Nullable String[], ?> & Second & First> extends Base<U> {}
+        static class Narrow<U extends Pair<? extends String[], ?> & First & Second> extends Base<U> {}
+        static class Additional<U extends Pair<? extends @Nullable String[], ?> & First & Second & Extra>
+            extends Base<U> {}
+        static void take(Base<? extends Pair<? extends String[], ?>> value) {}
+        void equivalent(Same<?> value) {
+          // BUG: Diagnostic matches: REORDERED_INTERFACES
+          take(value);
+        }
+        void narrower(Narrow<?> value) {
+          // BUG: Diagnostic matches: NARROWER_ARRAY_COMPONENT
+          take(value);
+        }
+        void extraComponent(Additional<?> value) {
+          // BUG: Diagnostic matches: ADDITIONAL_INTERSECTION_COMPONENT
+          take(value);
+        }
+        """);
+  }
+
+  @Test
+  public void omitsNoteWhenStatedArgumentsWouldChangeTheComparedBound() {
+    assertMessages(
+        Map.of(
+            "STATED_ENCLOSING_ARGUMENT",
+            """
+            incompatible nullability in type argument for T of Inner -> upper bound of wildcard: source has @Nullable List<A> where target requires Object
+                source: Outer<String>.Inner<?>
+                                            ^
+                target: Outer<String>.Inner<? extends Object>
+                                                      ^^^^^^
+            """,
+            "UNSTATED_ENCLOSING_ARGUMENT",
+            """
+            incompatible nullability in type argument for T of Inner -> upper bound of wildcard: source has @Nullable List<A> where target requires Object
+                source: Outer<?>.Inner<?>
+                                       ^
+                target: Outer<?>.Inner<? extends Object>
+                                                 ^^^^^^
+                note: the unbounded wildcard ? in Inner<?> has the upper bound of type parameter T of Inner, which is @Nullable List<A> (JLS 5.1.10)
+            """),
+        """
+        static class Outer<A extends @Nullable Object> {
+          class Inner<T extends @Nullable List<A>> {}
+        }
+        static void takeInner(Outer<String>.Inner<? extends Object> value) {}
+        static void takeUnstated(Outer<?>.Inner<? extends Object> value) {}
+        void enclosed(Outer<String>.Inner<?> value) {
+          // BUG: Diagnostic matches: STATED_ENCLOSING_ARGUMENT
+          takeInner(value);
+        }
+        void unstated(Outer<?>.Inner<?> value) {
+          // BUG: Diagnostic matches: UNSTATED_ENCLOSING_ARGUMENT
+          takeUnstated(value);
+        }
+        """);
+  }
+
+  @Test
+  public void omitsNotesWhenDependentNullnessDiffersFromTheComparedBound() {
+    assertMessages(
+        Map.of(
+            "NONNULL_DEPENDENT_BOUND",
+            """
+            incompatible nullability in type argument for T of NonNullBound -> upper bound of wildcard: source has @Nullable String where target requires String
+                source: NonNullBound<@Nullable String, ?>
+                                                       ^
+                target: NonNullBound<@Nullable String, ? extends String>
+                                                                 ^^^^^^
+            """,
+            "NONNULL_ARGUMENT_IN_BOUND",
+            """
+            incompatible nullability in type argument for T of NonNullArgument -> upper bound of wildcard: source has @Nullable List<@Nullable String> where target requires List<String>
+                source: NonNullArgument<@Nullable String, ?>
+                                                          ^
+                target: NonNullArgument<@Nullable String, ? extends List<String>>
+                                                                    ^^^^^^^^^^^^
+            """,
+            "NULLABLE_ARGUMENT_IN_BOUND",
+            """
+            incompatible nullability in type argument for T of NullableArgument -> upper bound of wildcard: source has @Nullable List<String> where target requires List<String>
+                source: NullableArgument<String, ?>
+                                                 ^
+                target: NullableArgument<String, ? extends List<String>>
+                                                           ^^^^^^^^^^^^
+            """),
+        """
+        static class NonNullBound<X extends @Nullable Object, T extends @NonNull X> {}
+        static class NonNullArgument<X extends @Nullable Object, T extends @Nullable List<@NonNull X>> {}
+        static class NullableArgument<X extends @Nullable Object, T extends @Nullable List<@Nullable X>> {}
+        static class NullableBound<X extends @Nullable Object, T extends @Nullable X> {}
+        void test(
+            NonNullBound<@Nullable String, ?> a,
+            NonNullArgument<@Nullable String, ?> b,
+            NullableArgument<String, ?> c,
+            NullableBound<String, ?> d) {
+          // BUG: Diagnostic matches: NONNULL_DEPENDENT_BOUND
+          NonNullBound<@Nullable String, ? extends String> at = a;
+          // BUG: Diagnostic matches: NONNULL_ARGUMENT_IN_BOUND
+          NonNullArgument<@Nullable String, ? extends List<String>> bt = b;
+          // BUG: Diagnostic matches: NULLABLE_ARGUMENT_IN_BOUND
+          NullableArgument<String, ? extends List<String>> ct = c;
+          NullableBound<String, ? extends String> compatible = d;
+        }
+        """);
+  }
+
+  @Test
+  public void aCaptureInSeveralBoundArgumentsKeepsItsParameterName() {
+    assertMessage(
+        """
+        incompatible nullability in type argument for T of Shared -> upper bound of wildcard: source has @Nullable Pair<capture of ?, capture of ?> where target requires Pair<?, ?>
+            source: Shared<?>
+                           ^
+            target: Shared<? extends Pair<?, ?>>
+                                     ^^^^^^^^^^
+            note: the unbounded wildcard ? in Shared<?> has the upper bound of type parameter T of Shared, which is @Nullable Pair<T, T> (JLS 5.1.10)
+        """,
+        """
+        interface Pair<A, B> {}
+        static class Shared<T extends @Nullable Pair<T, T>> {}
+        static void take(Shared<? extends Pair<?, ?>> value) {}
+        void test(Shared<?> source) {
+          // BUG: Diagnostic matches: MESSAGE
+          take(source);
+        }
+        """);
+  }
+
+  @Test
+  public void noteNamesAnAlreadySubstitutedBoundInAnInnerClass() {
+    assertMessages(
+        Map.of(
+            "SAME_HOLDER",
+            """
+            incompatible nullability in type argument for U of Independent -> upper bound of wildcard: source has @Nullable List<Integer> where target requires Object
+                source: Outer<String>.Independent<Integer, ?>
+                                                           ^
+                target: Outer<String>.Independent<Integer, ? extends Object>
+                                                                     ^^^^^^
+                note: the unbounded wildcard ? in Independent<Integer, ?> has the upper bound of type parameter U of Independent, which is @Nullable List<Integer> (JLS 5.1.10)
+            """,
+            "SUBCLASS_HOLDER",
+            """
+            incompatible nullability in type argument for U of Independent -> upper bound of wildcard: source has @Nullable List<Integer> where target requires Object
+                source: Aligned<?>
+                                ^
+                target: Outer<String>.Independent<Integer, ? extends Object>
+                                                                     ^^^^^^
+                note: the unbounded wildcard ? in Aligned<?> has the upper bound of type parameter U of Aligned, which is @Nullable List<Integer> (JLS 5.1.10)
+            """),
+        """
+        static class Outer<A extends @Nullable Object> {
+          class Independent<B extends @Nullable Object, U extends @Nullable List<B>> {}
+        }
+        static class Aligned<U extends @Nullable List<Integer>>
+            extends Outer<String>.Independent<Integer, U> {
+          Aligned(Outer<String> outer) { outer.super(); }
+        }
+        static void take(Outer<String>.Independent<Integer, ? extends Object> value) {}
+        void sameHolder(Outer<String>.Independent<Integer, ?> value) {
+          // BUG: Diagnostic matches: SAME_HOLDER
+          take(value);
+        }
+        void subclassHolder(Aligned<?> value) {
+          // BUG: Diagnostic matches: SUBCLASS_HOLDER
+          take(value);
+        }
+        """);
+  }
+
+  @Test
+  public void boundProvenancePreservesParametricNullnessOfTypeVariableUses() {
+    assertMessages(
+        Map.of(
+            "PROJECTED_NULLABLE_CAPABLE_VARIABLE",
+            """
+            incompatible nullability in type argument for T of Base -> upper bound of wildcard: source has @Nullable List<@Nullable String> where target requires List<@Nullable String>
+                source: Sub<@Nullable String, ?>
+                                              ^
+                target: Base<@Nullable String, ? extends List<@Nullable String>>
+                                                         ^^^^^^^^^^^^^^^^^^^^^^
+            """,
+            "UNPROJECTED_NULLABLE_CAPABLE_VARIABLE",
+            """
+            incompatible nullability in type argument for T of Base -> upper bound of wildcard: source has @Nullable List<@Nullable String> where target requires List<@Nullable String>
+                source: Exact<@Nullable String, ?>
+                                                ^
+                target: Base<@Nullable String, ? extends List<@Nullable String>>
+                                                         ^^^^^^^^^^^^^^^^^^^^^^
+                note: the unbounded wildcard ? in Exact<@Nullable String, ?> has the upper bound of type parameter U of Exact, which is @Nullable List<@Nullable String> (JLS 5.1.10)
+            """,
+            "PROJECTED_NON_NULL_BOUNDED_VARIABLE",
+            """
+            incompatible nullability in type argument for T of NonNullBase -> upper bound of wildcard: source has @Nullable Map<String, String> where target requires Map<String, String>
+                source: NonNullSub<String, ?>
+                                           ^
+                target: NonNullBase<String, ? extends Map<String, String>>
+                                                      ^^^^^^^^^^^^^^^^^^^
+                note: the unbounded wildcard ? in NonNullSub<String, ?> has the upper bound of type parameter U of NonNullSub, which is @Nullable Map<String, String> (JLS 5.1.10)
+            """),
+        """
+        static class Base<A extends @Nullable Object, T extends @Nullable List<A>> {}
+        static class Sub<A extends @Nullable Object, U extends @Nullable List<@NonNull A>>
+            extends Base<A, U> {}
+        static class Exact<A extends @Nullable Object, U extends @Nullable List<A>>
+            extends Base<A, U> {}
+        static void take(Base<@Nullable String, ? extends List<@Nullable String>> b) {}
+        void projected(Sub<@Nullable String, ?> sub) {
+          // BUG: Diagnostic matches: PROJECTED_NULLABLE_CAPABLE_VARIABLE
+          take(sub);
+        }
+        void unprojected(Exact<@Nullable String, ?> exact) {
+          // BUG: Diagnostic matches: UNPROJECTED_NULLABLE_CAPABLE_VARIABLE
+          take(exact);
+        }
+        static class NonNullBase<A extends Object, T extends @Nullable Map<A, A>> {}
+        static class NonNullSub<A extends Object, U extends @Nullable Map<@NonNull A, @NonNull A>>
+            extends NonNullBase<A, U> {}
+        static void takeNonNull(NonNullBase<String, ? extends Map<String, String>> b) {}
+        void nonNullBounded(NonNullSub<String, ?> sub) {
+          // BUG: Diagnostic matches: PROJECTED_NON_NULL_BOUNDED_VARIABLE
+          takeNonNull(sub);
+        }
+        """);
+  }
+
+  @Test
+  public void differingArgumentsOfAnEnclosingTypeChangeTheComparedBound() {
+    assertMessage(
+        """
+        incompatible nullability in type argument for T of InnerBase -> upper bound of wildcard: source has Owner<@Nullable String>.@Nullable Child where target requires Owner<@Nullable String>.Child
+            source: InnerSub<?>
+                             ^
+            target: InnerBase<? extends Owner<@Nullable String>.Child>
+                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        """,
+        """
+        static class Owner<A extends @Nullable Object> { class Child {} }
+        static class InnerBase<T extends Owner<@Nullable String>.@Nullable Child> {}
+        static class InnerSub<U extends Owner<String>.@Nullable Child> extends InnerBase<U> {}
+        static void takeInnerBase(InnerBase<? extends Owner<@Nullable String>.Child> b) {}
+        void differingEnclosingType(InnerSub<?> sub) {
+          // BUG: Diagnostic matches: MESSAGE
+          takeInnerBase(sub);
+        }
+        """);
+  }
+
   // A List<?> passed to Collection.addAll, as issue #1822 reported it. The message used to print
   // the two types and that List<?> is a subtype of Collection<?>, which read as a contradiction.
   @Test
@@ -1023,8 +1429,7 @@ public class NoteTests extends MismatchMessageTestBase {
 
   // The check views SubL<?> as Base and compares the @Nullable bound of U, so it reports a false
   // positive (#2206). There is a note naming the holder's own type parameter only where its bound
-  // prints as the compared bound does at every node, once the compared class's type parameters are
-  // replaced by the type arguments the holder's class passes to it.
+  // matches the compared bound's types and nullness after substituting type arguments.
   // A subtype of the compared bound with the same nullness, such as @Nullable List<String> for
   // @Nullable Object, gets no note, so TopSub, whose bound TopNested hides the @Nullable type
   // argument of Enclosing, gets none either (#2224).

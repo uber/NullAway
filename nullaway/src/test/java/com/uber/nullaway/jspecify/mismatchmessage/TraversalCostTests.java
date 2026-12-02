@@ -1,5 +1,7 @@
 package com.uber.nullaway.jspecify.mismatchmessage;
 
+import static com.google.common.truth.Truth.assertWithMessage;
+
 import org.junit.Test;
 
 /**
@@ -174,5 +176,186 @@ public class TraversalCostTests extends MismatchMessageTestBase {
           L24<String, ?> x = l;
         }
         """);
+  }
+
+  @Test(timeout = 30_000)
+  public void equivalentTypesRebuiltBySubstitutionShareAComparison() {
+    for (int depth : new int[] {4, 20}) {
+      assertRebuiltTypeArgumentSharesAComparison(depth, "List<X>", 4 * depth - 1);
+      assertRebuiltTypeArgumentSharesAComparison(depth, "List<X>[]", 4 * depth - 1);
+    }
+  }
+
+  @Test(timeout = 30_000)
+  public void equivalentTypesRebuiltWithNestedWildcardsShareAComparison() {
+    assertRebuiltTypeArgumentSharesAComparison(4, "List<? extends X>", 3);
+    assertRebuiltTypeArgumentSharesAComparison(20, "List<? extends X>", 3);
+  }
+
+  @Test(timeout = 30_000)
+  public void annotatedTypeVariableUsesShareAComparisonAfterSubstitution() {
+    assertTypeVariableUsesShareAComparison(4, "X");
+    assertTypeVariableUsesShareAComparison(4, "@NonNull X");
+    assertTypeVariableUsesShareAComparison(20, "@NonNull X");
+  }
+
+  @Test(timeout = 30_000)
+  public void annotatedCopiesOfACaptureShareAComparisonAfterSubstitution() {
+    for (int depth : new int[] {4, 20}) {
+      assertMismatchCount(
+          4 * depth - 1,
+          repeatedVariableBounds(depth, "@NonNull X")
+              + """
+              interface Source<X extends @Nullable Object> { L%d<X, @Nullable String, ?> asL(); }
+              void test(Source<?> source) {
+                // BUG: Diagnostic matches: MESSAGE
+                L%d<?, String, ?> target = source.asL();
+              }
+              """
+                  .formatted(depth, depth));
+    }
+  }
+
+  /** Checks the hidden mismatch count when each bound reuses a use of the method type variable. */
+  private void assertTypeVariableUsesShareAComparison(int depth, String argument) {
+    assertMismatchCount(
+        4 * depth - 1,
+        repeatedVariableBounds(depth, argument)
+            + """
+            <X extends @Nullable Object> void test(L%d<X, @Nullable String, ?> source) {
+              // BUG: Diagnostic matches: MESSAGE
+              L%d<X, String, ?> target = source;
+            }
+            <X extends @Nullable Object> void compatible(L4<X, @Nullable String, ?> source) {
+              L4<X, @Nullable String, ?> target = source;
+            }
+            """
+                .formatted(depth, depth));
+  }
+
+  /** Declares a shared bound graph that carries a projected use and a mismatching argument. */
+  private static String repeatedVariableBounds(int depth, String argument) {
+    StringBuilder members =
+        new StringBuilder(
+            """
+            interface P<A, B> {}
+            interface L0<X extends @Nullable Object, Y extends @Nullable Object, T> {}
+            """);
+    for (int i = 1; i <= depth; i++) {
+      members.append(
+          """
+          interface L%d<X extends @Nullable Object, Y extends @Nullable Object,
+              T extends P<L%d<%s, Y, ?>, L%d<%s, Y, ?>>> {}
+          """
+              .formatted(i, i - 1, argument, i - 1, argument));
+    }
+    return members.toString();
+  }
+
+  /**
+   * Checks the number of hidden mismatches after javac substitutes {@code argument} at each level.
+   */
+  private void assertRebuiltTypeArgumentSharesAComparison(
+      int depth, String argument, int expectedPositions) {
+    assertMismatchCount(
+        expectedPositions,
+        """
+        interface P<A, B> {}
+        interface L0<X extends @Nullable Object, T> {}
+        """
+            + repeatedBounds(depth, argument)
+            + """
+            void test(L%d<@Nullable String, ?> source) {
+              // BUG: Diagnostic matches: MESSAGE
+              L%d<String, ?> target = source;
+            }
+            """
+                .formatted(depth, depth));
+  }
+
+  @Test(timeout = 30_000)
+  public void aSharedBoundCanBeProjectedThroughDeclaredSupertypes() {
+    for (int depth : new int[] {4, 24}) {
+      StringBuilder members =
+          new StringBuilder(
+              """
+              interface Pair<A, B> {}
+              interface Box<T> {}
+              interface L0<T extends @Nullable Object> {}
+              interface V0 extends L0<@Nullable String> {}
+              """);
+      for (int i = 1; i <= depth; i++) {
+        String target = i == 1 ? "L0<? extends Object>" : "L" + (i - 1) + "<?>";
+        members.append(
+            """
+            interface L%d<T extends Pair<? extends %s, ? extends %s>> {}
+            interface P%d extends Pair<V%d, V%d> {}
+            interface V%d extends L%d<P%d> {}
+            """
+                .formatted(i, target, target, i, i - 1, i - 1, i, i, i));
+      }
+      members.append(
+          """
+          interface Written extends Box<V%d> {}
+          static void take(Box<? extends L%d<?>> b) {}
+          void test(Written source) {
+            // BUG: Diagnostic matches: MESSAGE
+            take(source);
+          }
+          """
+              .formatted(depth, depth));
+      assertMismatchCount(2, members.toString());
+    }
+  }
+
+  @Test(timeout = 30_000)
+  public void aSharedBoundCanBeProjectedIntoASupertypeViewWithoutAWrittenCaret() {
+    int depth = 20;
+    assertMismatchCount(
+        4 * depth - 1,
+        """
+        interface P<A, B> {}
+        interface Box<T> {}
+        interface L0<X extends @Nullable Object, T> {}
+        """
+            + repeatedBounds(depth, "X")
+            + """
+            interface Written<X extends @Nullable Object> extends Box<L%d<X, ?>> {}
+            void test(Written<@Nullable String> source) {
+              // BUG: Diagnostic matches: MESSAGE
+              Box<L%d<String, ?>> target = source;
+            }
+            """
+                .formatted(depth, depth));
+  }
+
+  /** Declares bounds with two branches to each preceding level. */
+  private static String repeatedBounds(int depth, String argument) {
+    StringBuilder members = new StringBuilder();
+    for (int i = 1; i <= depth; i++) {
+      members.append(
+          """
+          interface L%d<X extends @Nullable Object, T extends P<L%d<%s, ?>, L%d<%s, ?>>> {}
+          """
+              .formatted(i, i - 1, argument, i - 1, argument));
+    }
+    return members.toString();
+  }
+
+  /** Checks the full number of positions the diagnostic counts, including the first position. */
+  private void assertMismatchCount(int positions, String members) {
+    var helper = makeHelper();
+    helper.expectErrorMessage(
+        "MESSAGE",
+        diagnostic -> {
+          String firstLine = diagnostic.lines().findFirst().orElseThrow();
+          int others = positions - 1;
+          assertWithMessage("diagnostic for:\n%s", members)
+              .that(firstLine)
+              .contains(
+                  " and " + others + " other differing position" + (others == 1 ? "" : "s") + ":");
+          return true;
+        });
+    helper.addSourceLines("Test.java", nullMarkedClass(members)).doTest();
   }
 }

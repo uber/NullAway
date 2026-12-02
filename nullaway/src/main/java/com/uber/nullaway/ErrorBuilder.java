@@ -35,6 +35,7 @@ import static com.uber.nullaway.NullAway.OPTIONAL_CHECK_NAME;
 import static com.uber.nullaway.NullAway.getTreesInstance;
 import static com.uber.nullaway.Nullness.hasNullableAnnotation;
 
+import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Joiner;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableSet;
@@ -69,7 +70,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
+import java.util.function.Supplier;
 import java.util.stream.StreamSupport;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
@@ -78,6 +81,11 @@ import org.jspecify.annotations.Nullable;
 
 /** A class to construct error message to be displayed after the analysis finds error. */
 public class ErrorBuilder {
+
+  /** Receives the message type and result of each suppression lookup when a test listens. */
+  @VisibleForTesting
+  static volatile @Nullable BiConsumer<ErrorMessage.MessageTypes, Boolean>
+      suppressionLookupListener;
 
   private final Config config;
 
@@ -124,6 +132,35 @@ public class ErrorBuilder {
     Tree enclosingSuppressTree = suppressibleNode(state.getPath());
     return createErrorDescriptionImpl(
         errorMessage, enclosingSuppressTree, descriptionBuilder, state, nonNullTarget, null);
+  }
+
+  /**
+   * Creates a warning description for an unsuppressed report and serializes any available metadata.
+   * Evaluates {@code message} once for an emitted warning. Uses the enclosing suppressible node for
+   * any suppression fix.
+   *
+   * @param messageType the category used to check suppression and serialize the warning
+   * @param message the text to compute for an emitted warning
+   * @param descriptionBuilder the description builder for the warning
+   * @param state the visitor state at the report location
+   * @return the error description, or {@link Description#NO_MATCH} if the warning is suppressed
+   */
+  public Description createErrorDescription(
+      ErrorMessage.MessageTypes messageType,
+      Supplier<String> message,
+      Description.Builder descriptionBuilder,
+      VisitorState state) {
+    if (isSuppressed(messageType, state)) {
+      return Description.NO_MATCH;
+    }
+    ErrorMessage errorMessage = new ErrorMessage(messageType, message.get());
+    return buildErrorDescription(
+        errorMessage,
+        suppressibleNode(state.getPath()),
+        descriptionBuilder.setMessage(errorMessage.message),
+        state,
+        null,
+        null);
   }
 
   /**
@@ -219,12 +256,21 @@ public class ErrorBuilder {
       @Nullable Symbol nonNullTarget,
       @Nullable ExpressionTree nullableExpression) {
     Description.Builder builder = descriptionBuilder.setMessage(errorMessage.message);
-    // Mildly expensive state.getPath() traversal. A reporter whose message costs more to build,
-    // as for a generic nullability mismatch, runs it once more before building the message.
     if (isSuppressed(errorMessage.messageType, state)) {
       return Description.NO_MATCH;
     }
+    return buildErrorDescription(
+        errorMessage, suggestTree, builder, state, nonNullTarget, nullableExpression);
+  }
 
+  /** Adds suppression fixes and serialization metadata for an unsuppressed warning. */
+  private Description buildErrorDescription(
+      ErrorMessage errorMessage,
+      @Nullable Tree suggestTree,
+      Description.Builder builder,
+      VisitorState state,
+      @Nullable Symbol nonNullTarget,
+      @Nullable ExpressionTree nullableExpression) {
     if (config.suggestSuppressions() && suggestTree != null) {
       builder = addSuggestedSuppression(errorMessage, suggestTree, builder, state);
     }
@@ -306,12 +352,8 @@ public class ErrorBuilder {
         ((JCTree) nullableExpression).pos().getStartPosition());
   }
 
-  /**
-   * Returns whether an error of {@code messageType} at {@code state.getPath()} is suppressed, so
-   * that {@link #createErrorDescription} would drop it. A reporter whose message is costly to build
-   * asks first.
-   */
-  public boolean isSuppressed(ErrorMessage.MessageTypes messageType, VisitorState state) {
+  /** Returns whether the enclosing declarations suppress the given message type. */
+  private boolean isSuppressed(ErrorMessage.MessageTypes messageType, VisitorState state) {
     String checkName = CORE_CHECK_NAME;
     if (messageType.equals(GET_ON_EMPTY_OPTIONAL)) {
       checkName = OPTIONAL_CHECK_NAME;
@@ -320,7 +362,12 @@ public class ErrorBuilder {
         || messageType.equals(NONNULL_FIELD_READ_BEFORE_INIT)) {
       checkName = INITIALIZATION_CHECK_NAME;
     }
-    return hasPathSuppression(state.getPath(), checkName);
+    boolean suppressed = hasPathSuppression(state.getPath(), checkName);
+    BiConsumer<ErrorMessage.MessageTypes, Boolean> listener = suppressionLookupListener;
+    if (listener != null) {
+      listener.accept(messageType, suppressed);
+    }
+    return suppressed;
   }
 
   private static boolean canHaveSuppressWarningsAnnotation(Tree tree) {

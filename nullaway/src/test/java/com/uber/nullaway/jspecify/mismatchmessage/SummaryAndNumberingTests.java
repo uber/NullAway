@@ -1,5 +1,6 @@
 package com.uber.nullaway.jspecify.mismatchmessage;
 
+import java.util.Locale;
 import java.util.Map;
 import org.junit.Test;
 
@@ -14,7 +15,7 @@ public class SummaryAndNumberingTests extends MismatchMessageTestBase {
 
   @Test
   public void listsAtMostFiveMismatchesAndSaysHowManyMoreThereAre() {
-    assertMessage(
+    assertMessageInEnglishAndArabic(
         """
         incompatible nullability in type argument for A of Args -> upper bound of wildcard and 5 other differing positions: source has @Nullable Object where target requires Object
             source: Args<?, ?, ?, ?, ?, ?>
@@ -110,7 +111,7 @@ public class SummaryAndNumberingTests extends MismatchMessageTestBase {
 
   @Test
   public void adjacentTypeArgumentsThatBothMismatchAreNumberedSideBySide() {
-    assertMessage(
+    assertMessageInEnglishAndArabic(
         """
         incompatible nullability in type argument for K of Map and 1 other differing position: source has @Nullable String where target requires String
             source: Map<@Nullable String, @Nullable String>
@@ -229,5 +230,18 @@ public class SummaryAndNumberingTests extends MismatchMessageTestBase {
           take(args);
         }
         """);
+  }
+
+  /** Checks the full message under locales with different decimal digits. */
+  private void assertMessageInEnglishAndArabic(String expected, String members) {
+    Locale original = Locale.getDefault(Locale.Category.FORMAT);
+    try {
+      for (Locale locale : new Locale[] {Locale.US, Locale.forLanguageTag("ar-EG")}) {
+        Locale.setDefault(Locale.Category.FORMAT, locale);
+        assertMessage(expected, members);
+      }
+    } finally {
+      Locale.setDefault(Locale.Category.FORMAT, original);
+    }
   }
 }

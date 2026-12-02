@@ -11,9 +11,11 @@ import com.sun.tools.javac.code.Types;
 import com.uber.nullaway.Config;
 import com.uber.nullaway.handlers.Handler;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import javax.lang.model.type.NullType;
 import javax.lang.model.type.TypeKind;
@@ -51,6 +53,10 @@ public class CheckIdenticalNullabilityVisitor extends Types.DefaultTypeVisitor<B
    */
   private @Nullable Set<ContainmentKey> provisionalWildcardComparisons;
 
+  /** Relative diagnostic traces completed during the current outermost wildcard comparison. */
+  private final @Nullable Map<ContainmentKey, NullabilityMismatches.SharedComparison>
+      completedWildcardTraces;
+
   /**
    * Stops recursive bounds from rechecking the same wildcard/RHS pair, using object identity. The
    * {@link ContainmentKey}s used by {@link #successfulWildcardComparisons} and {@link
@@ -59,24 +65,106 @@ public class CheckIdenticalNullabilityVisitor extends Types.DefaultTypeVisitor<B
    */
   private @Nullable IdentityHashMap<Type.WildcardType, Set<Type>> activeWildcardComparisons;
 
-  /**
-   * A class symbol, enclosing type, and all type arguments, used to cache containment results.
-   * Every {@link Equivalence.Wrapper} here and in {@link ContainmentKey} compares by object
-   * identity; javac's type equality can ignore nullability annotations.
-   */
+  /** A class symbol, enclosing type, and all type arguments for a containment check. */
   private record ParameterizationKey(
-      Equivalence.Wrapper<Symbol.TypeSymbol> symbol,
-      Equivalence.Wrapper<Type> enclosing,
-      List<Equivalence.Wrapper<Type>> arguments) {
+      Equivalence.Wrapper<Symbol.TypeSymbol> symbol, Object enclosing, List<Object> arguments) {}
 
-    ParameterizationKey(Type.ClassType type) {
-      this(
-          Equivalence.identity().wrap(type.tsym),
-          Equivalence.identity().wrap(type.getEnclosingType()),
-          type.getTypeArguments().stream()
-              .map(argument -> Equivalence.identity().wrap(argument))
-              .toList());
+  /**
+   * An annotated type argument that javac can rebuild during substitution. Its children are
+   * interned keys, so hashing a parameterization never recursively walks its shared type graph.
+   */
+  private record ClassTypeKey(
+      ParameterizationKey parameterization, boolean raw, List<Symbol.TypeSymbol> annotations) {}
+
+  /** An array's component key and the annotations on this dimension. */
+  private record ArrayTypeKey(Object component, List<Symbol.TypeSymbol> annotations) {}
+
+  /** A wildcard's stated constraint. An implicit upper bound comes from its containing type. */
+  private record WildcardTypeKey(
+      BoundKind kind, @Nullable Object bound, List<Symbol.TypeSymbol> annotations) {}
+
+  /**
+   * A use of a type variable or capture. The variable symbol identifies its declaration or capture
+   * conversion. Use-site annotations, attached bounds, and the captured wildcard determine how the
+   * use is compared.
+   */
+  private record TypeVariableKey(
+      Equivalence.Wrapper<Symbol.TypeSymbol> declaration,
+      Equivalence.Wrapper<Type> upperBound,
+      Equivalence.Wrapper<Type> lowerBound,
+      @Nullable Object capturedWildcard,
+      List<Symbol.TypeSymbol> annotations) {}
+
+  /**
+   * Interns class, array, wildcard, and type variable uses with matching components and annotations
+   * during diagnostic recording. Variable keys retain the symbol and attached bound identities, so
+   * separate captures stay distinct. Intersections and other types use object identity.
+   */
+  private final class RecordingTypeKeys {
+    private final IdentityHashMap<Type, Object> byIdentity = new IdentityHashMap<>();
+    private final Map<Object, Object> keys = new HashMap<>();
+
+    /** Returns the interned key for {@code type}. */
+    Object key(@Nullable Type type) {
+      if (type == null) {
+        return Equivalence.identity().wrap(null);
+      }
+      Object cached = byIdentity.get(type);
+      if (cached != null) {
+        return cached;
+      }
+      Object interned = keys.computeIfAbsent(shape(type), ignored -> new Object());
+      byIdentity.put(type, interned);
+      return interned;
     }
+
+    /** Returns the components of a recording key, or the type identity for other types. */
+    private Object shape(Type type) {
+      if (type instanceof Type.ClassType classType && !classType.isIntersection()) {
+        return new ClassTypeKey(
+            parameterizationKey(classType), classType.isRaw(), annotations(classType));
+      }
+      if (type instanceof Type.ArrayType array) {
+        return new ArrayTypeKey(key(array.elemtype), annotations(array));
+      }
+      if (type instanceof Type.WildcardType wildcard) {
+        return new WildcardTypeKey(
+            wildcard.kind,
+            wildcard.kind == BoundKind.UNBOUND ? null : key(wildcard.type),
+            annotations(wildcard));
+      }
+      if (type instanceof Type.TypeVar variable) {
+        return new TypeVariableKey(
+            Equivalence.identity().wrap(variable.tsym),
+            Equivalence.identity().wrap(variable.getUpperBound()),
+            Equivalence.identity().wrap(variable.getLowerBound()),
+            variable instanceof Type.CapturedType capture ? key(capture.wildcard) : null,
+            annotations(variable));
+      }
+      return Equivalence.identity().wrap(type);
+    }
+
+    /** Returns the declarations of the type-use annotations on one node. */
+    private static List<Symbol.TypeSymbol> annotations(Type type) {
+      return type.getAnnotationMirrors().stream().map(annotation -> annotation.type.tsym).toList();
+    }
+  }
+
+  private final @Nullable RecordingTypeKeys recordingTypeKeys;
+
+  /** Keys each part of the class parameterization in the current comparison mode. */
+  private ParameterizationKey parameterizationKey(Type.ClassType type) {
+    return new ParameterizationKey(
+        Equivalence.identity().wrap(type.tsym),
+        typeKey(type.getEnclosingType()),
+        type.getTypeArguments().stream().map(this::typeKey).toList());
+  }
+
+  /** Uses identity for ordinary checks and the recording keys for diagnostics. */
+  private Object typeKey(@Nullable Type type) {
+    return recordingTypeKeys == null
+        ? Equivalence.identity().wrap(type)
+        : recordingTypeKeys.key(type);
   }
 
   /**
@@ -88,25 +176,10 @@ public class CheckIdenticalNullabilityVisitor extends Types.DefaultTypeVisitor<B
    */
   private record ContainmentKey(
       Equivalence.Wrapper<Type.WildcardType> lhsWildcard,
-      Equivalence.Wrapper<Type> rhsArgument,
+      Object rhsArgument,
       int argumentIndex,
       ParameterizationKey lhsParameterization,
-      ParameterizationKey rhsParameterization) {
-
-    ContainmentKey(
-        Type.WildcardType lhsWildcard,
-        Type rhsArgument,
-        int argumentIndex,
-        ParameterizationKey lhsParameterization,
-        ParameterizationKey rhsParameterization) {
-      this(
-          Equivalence.identity().wrap(lhsWildcard),
-          Equivalence.identity().wrap(rhsArgument),
-          argumentIndex,
-          lhsParameterization,
-          rhsParameterization);
-    }
-  }
+      ParameterizationKey rhsParameterization) {}
 
   CheckIdenticalNullabilityVisitor(
       VisitorState state, GenericsChecks genericsChecks, Config config, Handler handler) {
@@ -115,9 +188,9 @@ public class CheckIdenticalNullabilityVisitor extends Types.DefaultTypeVisitor<B
 
   /**
    * Creates a visitor that, where {@code mismatches} is not {@code null}, records in it each
-   * comparison it rejects. A wildcard comparison met again within the same outermost wildcard
-   * comparison, whether still in progress or already done, is taken to hold the second time; it is
-   * recorded where it was first made.
+   * comparison it rejects. A wildcard comparison met again within the same outermost comparison can
+   * rely on the first result for the subtype check. A completed comparison's rejections are
+   * recorded at later occurrences too. A comparison in progress gets no further descent.
    */
   CheckIdenticalNullabilityVisitor(
       VisitorState state,
@@ -130,6 +203,8 @@ public class CheckIdenticalNullabilityVisitor extends Types.DefaultTypeVisitor<B
     this.config = config;
     this.handler = handler;
     this.mismatches = mismatches;
+    this.completedWildcardTraces = mismatches == null ? null : new HashMap<>();
+    this.recordingTypeKeys = mismatches == null ? null : new RecordingTypeKeys();
   }
 
   /**
@@ -148,7 +223,7 @@ public class CheckIdenticalNullabilityVisitor extends Types.DefaultTypeVisitor<B
     }
     if (lhsType instanceof Type.ArrayType lhsArrayType
         && rhsType instanceof Type.ArrayType rhsArrayType) {
-      NullabilityMismatches.Frame saved =
+      NullabilityMismatches.Scope saved =
           mismatches == null ? null : mismatches.enterArrayElement(lhsArrayType, rhsArrayType);
       try {
         Type lhsComponentType = lhsArrayType.getComponentType();
@@ -192,8 +267,8 @@ public class CheckIdenticalNullabilityVisitor extends Types.DefaultTypeVisitor<B
     }
   }
 
-  /** Puts back the frame an {@code enter} method of {@link #mismatches} returned. */
-  private void restore(NullabilityMismatches.@Nullable Frame saved) {
+  /** Puts back the scope an {@code enter} method of {@link #mismatches} returned. */
+  private void restore(NullabilityMismatches.@Nullable Scope saved) {
     if (mismatches != null && saved != null) {
       mismatches.restore(saved);
     }
@@ -228,7 +303,7 @@ public class CheckIdenticalNullabilityVisitor extends Types.DefaultTypeVisitor<B
         // Bail out if resolving the upper bound did not produce a usable concrete bound.
         return true;
       }
-      NullabilityMismatches.Frame saved =
+      NullabilityMismatches.Scope saved =
           mismatches == null
               ? null
               : mismatches.enterUpperBounds(null, lhsType, rhsType, rhsUpperBound);
@@ -269,15 +344,16 @@ public class CheckIdenticalNullabilityVisitor extends Types.DefaultTypeVisitor<B
     ParameterizationKey lhsParameterization = null;
     ParameterizationKey rhsParameterization = null;
     if (config.handleWildcardGenerics()) {
-      lhsParameterization = new ParameterizationKey(lhsType);
-      rhsParameterization = new ParameterizationKey(rhsClassTypeAsSuper);
+      lhsParameterization = parameterizationKey(lhsType);
+      rhsParameterization = parameterizationKey(rhsClassTypeAsSuper);
       lhsUpperBounds =
-          GenericsUtils.effectiveUpperBoundsForTypeArguments(lhsType, state, config, handler);
+          GenericsUtils.effectiveUpperBoundsForTypeArguments(
+              lhsType, state, config, handler, mismatches);
       rhsUpperBounds =
           GenericsUtils.effectiveUpperBoundsForTypeArguments(
-              rhsClassTypeAsSuper, state, config, handler);
+              rhsClassTypeAsSuper, state, config, handler, mismatches);
     }
-    NullabilityMismatches.Frame savedOutside =
+    NullabilityMismatches.Scope savedOutside =
         mismatches == null ? null : mismatches.enterClassComparison(rhsType, rhsClassTypeAsSuper);
     boolean contained = true;
     for (int i = 0; i < lhsTypeArguments.size(); i++) {
@@ -285,7 +361,7 @@ public class CheckIdenticalNullabilityVisitor extends Types.DefaultTypeVisitor<B
       Type lhsUpperBound = lhsUpperBounds.get(i);
       Type rhsTypeArgument = rhsTypeArguments.get(i);
       Type rhsUpperBound = rhsUpperBounds.get(i);
-      NullabilityMismatches.Frame saved =
+      NullabilityMismatches.Scope saved =
           mismatches == null ? null : mismatches.enterTypeArgument(i, lhsType, rhsClassTypeAsSuper);
       try {
         if (!typeArgumentContainedBy(
@@ -310,7 +386,7 @@ public class CheckIdenticalNullabilityVisitor extends Types.DefaultTypeVisitor<B
     // object, which gets handled by the fallback visitType() method
     // We use rhsTypeAsSuper here rather than rhsType, since rhsType may be a captured type
     // variable, whose getEnclosingType() returns null.
-    NullabilityMismatches.Frame saved =
+    NullabilityMismatches.Scope saved =
         mismatches == null ? null : mismatches.enterEnclosingType(lhsType, rhsClassTypeAsSuper);
     try {
       return lhsType.getEnclosingType().accept(this, rhsTypeAsSuper.getEnclosingType())
@@ -348,7 +424,7 @@ public class CheckIdenticalNullabilityVisitor extends Types.DefaultTypeVisitor<B
       return true;
     }
     Type rhsComponentType = rhsArrayType.getComponentType();
-    NullabilityMismatches.Frame saved =
+    NullabilityMismatches.Scope saved =
         mismatches == null ? null : mismatches.enterArrayElement(lhsType, rhsArrayType);
     try {
       return haveIdenticalNullability(lhsComponentType, rhsComponentType);
@@ -411,8 +487,8 @@ public class CheckIdenticalNullabilityVisitor extends Types.DefaultTypeVisitor<B
             rhsTypeArgument,
             rhsUpperBound,
             new ContainmentKey(
-                lhsWildcard,
-                rhsTypeArgument,
+                Equivalence.identity().wrap(lhsWildcard),
+                typeKey(rhsTypeArgument),
                 argumentIndex,
                 castToNonNull(lhsParameterization),
                 castToNonNull(rhsParameterization)));
@@ -480,10 +556,16 @@ public class CheckIdenticalNullabilityVisitor extends Types.DefaultTypeVisitor<B
     }
     IdentityHashMap<Type.WildcardType, Set<Type>> active = activeWildcardComparisons;
     Set<Type> activeRhsArguments = active.get(lhsWildcard);
-    if ((activeRhsArguments != null && activeRhsArguments.contains(rhsTypeArgument))
-        || !provisional.add(key)) {
-      // This check is in progress or has already been made. A failure of either fails the outer
-      // check.
+    if (activeRhsArguments != null && activeRhsArguments.contains(rhsTypeArgument)) {
+      return true;
+    }
+    if (!provisional.add(key)) {
+      if (completedWildcardTraces != null) {
+        NullabilityMismatches.SharedComparison completed = completedWildcardTraces.get(key);
+        if (completed != null) {
+          castToNonNull(mismatches).reuse(completed);
+        }
+      }
       return true;
     }
     if (activeRhsArguments == null) {
@@ -491,6 +573,12 @@ public class CheckIdenticalNullabilityVisitor extends Types.DefaultTypeVisitor<B
       active.put(lhsWildcard, activeRhsArguments);
     }
     activeRhsArguments.add(rhsTypeArgument);
+    NullabilityMismatches.Scope saved = null;
+    NullabilityMismatches.SharedComparison trace = null;
+    if (mismatches != null) {
+      trace = new NullabilityMismatches.SharedComparison();
+      saved = mismatches.begin(trace);
+    }
     try {
       boolean result =
           switch (lhsWildcard.kind) {
@@ -498,10 +586,11 @@ public class CheckIdenticalNullabilityVisitor extends Types.DefaultTypeVisitor<B
                 upperBoundContains(lhsWildcard, lhsUpperBound, rhsTypeArgument, rhsUpperBound);
             case SUPER -> superWildcardContains(lhsWildcard, rhsTypeArgument);
           };
-      // A nested success may rely on an unfinished check, so cache results only after the outer
-      // check passes. A failed result is not cached: without a recorder the failure ends the
-      // check, and with one the provisional entry keeps the traversal from entering the same
-      // comparison twice within the outer check, so recording stays linear in the bound graph.
+      if (trace != null) {
+        castToNonNull(completedWildcardTraces).put(key, trace);
+      }
+      // A nested success may rely on an unfinished check. It can be reused outside this comparison
+      // only if the outer check passes.
       if (outermost && result) {
         if (successfulWildcardComparisons == null) {
           successfulWildcardComparisons = new HashSet<>();
@@ -510,12 +599,16 @@ public class CheckIdenticalNullabilityVisitor extends Types.DefaultTypeVisitor<B
       }
       return result;
     } finally {
+      restore(saved);
       activeRhsArguments.remove(rhsTypeArgument);
       if (activeRhsArguments.isEmpty()) {
         active.remove(lhsWildcard);
       }
       if (outermost) {
         provisionalWildcardComparisons = null;
+        if (completedWildcardTraces != null) {
+          completedWildcardTraces.clear();
+        }
       }
     }
   }
@@ -526,7 +619,7 @@ public class CheckIdenticalNullabilityVisitor extends Types.DefaultTypeVisitor<B
    */
   private boolean upperBoundContains(
       Type.WildcardType lhsWildcard, Type lhsUpperBound, Type rhsTypeArgument, Type rhsUpperBound) {
-    NullabilityMismatches.Frame saved =
+    NullabilityMismatches.Scope saved =
         mismatches == null
             ? null
             : mismatches.enterUpperBounds(
@@ -559,7 +652,7 @@ public class CheckIdenticalNullabilityVisitor extends Types.DefaultTypeVisitor<B
         return true;
       }
       Type rhsBound = castToNonNull(rhsWildcard.getSuperBound());
-      NullabilityMismatches.Frame saved =
+      NullabilityMismatches.Scope saved =
           mismatches == null
               ? null
               : mismatches.enterLowerBounds(lhsWildcard, lhsBound, rhsTypeArgument, rhsBound);
@@ -569,7 +662,7 @@ public class CheckIdenticalNullabilityVisitor extends Types.DefaultTypeVisitor<B
         restore(saved);
       }
     }
-    NullabilityMismatches.Frame saved =
+    NullabilityMismatches.Scope saved =
         mismatches == null
             ? null
             : mismatches.enterLowerBounds(lhsWildcard, lhsBound, null, rhsTypeArgument);

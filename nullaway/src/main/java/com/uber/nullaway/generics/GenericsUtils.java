@@ -148,6 +148,12 @@ public class GenericsUtils {
         formalTypeVariable.getUpperBound(), formalTypeVariable, state, config, handler);
   }
 
+  /** Returns the effective upper bounds of the type arguments in a parameterized class. */
+  static java.util.List<Type> effectiveUpperBoundsForTypeArguments(
+      ClassType classType, VisitorState state, Config config, Handler handler) {
+    return effectiveUpperBoundsForTypeArguments(classType, state, config, handler, null);
+  }
+
   /**
    * Returns the effective upper bound of each type argument of {@code classType}.
    *
@@ -161,10 +167,16 @@ public class GenericsUtils {
    * @param state visitor state
    * @param config NullAway configuration
    * @param handler NullAway extension handler
+   * @param mismatches diagnostic recorder for captures created for written wildcards, or {@code
+   *     null} if the comparison is not being recorded
    * @return effective upper bounds aligned with {@link ClassType#getTypeArguments()}
    */
   static java.util.List<Type> effectiveUpperBoundsForTypeArguments(
-      ClassType classType, VisitorState state, Config config, Handler handler) {
+      ClassType classType,
+      VisitorState state,
+      Config config,
+      Handler handler,
+      @Nullable NullabilityMismatches mismatches) {
     List<Type> typeArguments = classType.getTypeArguments();
     List<Type> correspondingTypeVariables = classType.tsym.type.getTypeArguments();
     Verify.verify(
@@ -198,8 +210,14 @@ public class GenericsUtils {
     for (int i = 0; i < typeArguments.size(); i++) {
       Type typeArgument = typeArguments.get(i);
       if (typeArgument instanceof CapturedType || typeArgument instanceof WildcardType) {
-        captureToFormalTypeVar.put(
-            capturedTypeArguments.get(i), (Type.TypeVar) correspondingTypeVariables.get(i));
+        Type captured = capturedTypeArguments.get(i);
+        Type.TypeVar formal = (Type.TypeVar) correspondingTypeVariables.get(i);
+        captureToFormalTypeVar.put(captured, formal);
+        if (mismatches != null
+            && typeArgument instanceof WildcardType
+            && captured instanceof CapturedType capture) {
+          mismatches.recordCapture(capture, formal);
+        }
       }
     }
 

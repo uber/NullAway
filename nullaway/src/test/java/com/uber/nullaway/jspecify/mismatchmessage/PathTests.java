@@ -1,5 +1,6 @@
 package com.uber.nullaway.jspecify.mismatchmessage;
 
+import java.util.Map;
 import org.junit.Test;
 
 /**
@@ -10,6 +11,66 @@ import org.junit.Test;
  * nullness, and a captured source through its upper bound.
  */
 public class PathTests extends MismatchMessageTestBase {
+
+  @Test
+  public void equalityExplanationNamesTheRejectedArrayComponent() {
+    assertMessages(
+        Map.of(
+            "ARRAY_COMPONENT",
+            """
+            incompatible nullability in type argument for E of List -> component type: an array component must have the same nullability in source and target; source has String where target requires @Nullable String
+                source: List<String []>
+                             ^^^^^^
+                target: List<@Nullable String []>
+                             ^^^^^^^^^^^^^^^^
+            """,
+            "NESTED_ARRAY_COMPONENT",
+            """
+            incompatible nullability in type argument for V of Map -> type argument for E of List -> component type -> component type: an array component must have the same nullability in source and target; source has String where target requires @Nullable String
+                source: Map<Integer, List<String [] []>>
+                                          ^^^^^^
+                target: Map<Integer, List<@Nullable String [] []>>
+                                          ^^^^^^^^^^^^^^^^
+            """,
+            "NUMBERED_ARRAY_COMPONENT_AND_TYPE_ARGUMENT",
+            """
+            incompatible nullability in type argument for K of Map -> component type and 1 other differing position: an array component must have the same nullability in source and target; source has String where target requires @Nullable String
+                source: Map<String [], String>
+                            ^^^^^^     ^^^^^^
+                            1          2
+                target: Map<@Nullable String [], @Nullable String>
+                            ^^^^^^^^^^^^^^^^     ^^^^^^^^^^^^^^^^
+                            1                    2
+             \s
+                1. path: type argument for K of Map -> component type
+                   source: String
+                   target: @Nullable String (an array component must have the same nullability in source and target)
+             \s
+                2. path: type argument for V of Map
+                   source: String
+                   target: @Nullable String (a non-wildcard type argument must have the same nullability in source and target)
+            """),
+        """
+        static void takeList(List<@Nullable String[]> value) {}
+        static void takeNested(Map<Integer, List<@Nullable String[][]>> value) {}
+        static void takeMap(Map<@Nullable String[], @Nullable String> value) {}
+
+        void direct(List<String[]> value) {
+          // BUG: Diagnostic matches: ARRAY_COMPONENT
+          takeList(value);
+        }
+
+        void nested(Map<Integer, List<String[][]>> value) {
+          // BUG: Diagnostic matches: NESTED_ARRAY_COMPONENT
+          takeNested(value);
+        }
+
+        void numbered(Map<String[], String> value) {
+          // BUG: Diagnostic matches: NUMBERED_ARRAY_COMPONENT_AND_TYPE_ARGUMENT
+          takeMap(value);
+        }
+        """);
+  }
 
   @Test
   public void pathNamesTheTypeParameterTheDeclarationDeclared() {

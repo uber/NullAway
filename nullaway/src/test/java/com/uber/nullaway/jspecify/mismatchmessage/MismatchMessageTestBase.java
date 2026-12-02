@@ -195,32 +195,29 @@ abstract class MismatchMessageTestBase extends NullAwayTestsBase {
   /** The path the first line names, without the count of the other differing positions. */
   private static final Pattern FIRST_LINE_PATH =
       Pattern.compile(
-          "^incompatible nullability in (.*?)(?: and \\d+ other differing positions?)?:"
-              + " (?:source has|a non-wildcard)");
+          "^incompatible nullability in (.*?)(?: and \\d+ other differing positions?)?: ");
 
   /** The {@code path:} line of a numbered entry. */
   private static final Pattern ENTRY_PATH = Pattern.compile("^\\s*\\d+\\. path: (.*)$");
 
   /** The class a note names as unannotated, which makes the bound it states {@code @Nullable}. */
   private static final Pattern UNANNOTATED_CLASS =
-      Pattern.compile("the bound is @Nullable because (\\w+) is unannotated");
+      Pattern.compile(
+          "the bound is @Nullable because (\\p{javaJavaIdentifierPart}+) is unannotated");
 
-  /** The step of a path into a type argument, naming the type parameter there. */
-  private static final String TYPE_ARGUMENT_STEP = "type argument for ";
-
-  /** The step of a path into the upper bound of a wildcard. */
-  private static final String UPPER_BOUND_STEP = "upper bound of wildcard";
+  /** The class declaring the type parameter that supplies the final wildcard bound on a path. */
+  private static final Pattern FINAL_BOUND_OWNER =
+      Pattern.compile(
+          "(?:^| -> )type argument for \\p{javaJavaIdentifierPart}+"
+              + " of (\\p{javaJavaIdentifierPart}+) -> upper bound of wildcard$");
 
   /**
-   * Returns why {@code message} breaks this invariant, or an empty list where it holds it: a note
-   * that blames an unannotated class for the {@code @Nullable} bound it states names the class of a
-   * type parameter whose bound the check compared. Such a type parameter is one the path of the
-   * note's mismatch steps into just before an {@code upper bound of wildcard} step. A note under a
-   * numbered entry belongs to that entry's {@code path:}, and any other note to the path the first
-   * line names. Such a note also states a bound that is {@code @Nullable} at its top level, since
-   * an unannotated class keeps an explicit {@code @NonNull}, and belongs to a path that ends in the
-   * {@code upper bound of wildcard} step, since NullAway's default for unannotated code makes only
-   * the bound itself {@code @Nullable} and explains no difference below it.
+   * Returns violations of the rule for an unannotated class named in a bound note, or an empty list
+   * where the note follows the rule. The mismatch must be at the final upper-bound step and the
+   * note must blame the class of the type parameter reached immediately before that step. The
+   * comparison aligns the source and target classes before entering their type arguments, even when
+   * the source's printed class differs. The note must state a top-level {@code @Nullable} bound. A
+   * numbered note is checked against its own entry's path.
    *
    * @param message the text of one diagnostic, without the {@code [NullAway]} prefix and the link
    *     line
@@ -241,27 +238,17 @@ abstract class MismatchMessageTestBase extends NullAwayTestsBase {
       if (!note.matches() || !blamed.find()) {
         continue;
       }
-      List<String> compared = new ArrayList<>();
-      List<String> steps = List.of(path.split(" -> "));
-      for (int i = 1; i < steps.size(); i++) {
-        if (steps.get(i).equals(UPPER_BOUND_STEP)
-            && steps.get(i - 1).startsWith(TYPE_ARGUMENT_STEP)) {
-          String parameter = steps.get(i - 1).substring(TYPE_ARGUMENT_STEP.length());
-          compared.add(parameter.substring(parameter.indexOf(" of ") + " of ".length()));
-        }
-      }
-      if (!steps.get(steps.size() - 1).equals(UPPER_BOUND_STEP)) {
+      Matcher compared = FINAL_BOUND_OWNER.matcher(path);
+      if (!compared.find()) {
         violations.add(
-            "a note that says the bound is @Nullable must belong to a mismatch at the bound itself,"
-                + " got:\n"
+            "a note that says the bound is @Nullable must belong to a mismatch at the upper"
+                + " bound of a wildcard type argument, got:\n"
                 + message);
-      }
-      if (!compared.contains(blamed.group(1))) {
+      } else if (!compared.group(1).equals(blamed.group(1))) {
         violations.add(
             String.format(
-                "a note must blame only a class whose type parameter's bound the check compared,"
-                    + " one of %s, and it blames %s:%n%s",
-                compared, blamed.group(1), message));
+                "a note must blame the class of the final wildcard bound, %s, but blames %s:%n%s",
+                compared.group(1), blamed.group(1), message));
       }
       int citation = note.group(1).indexOf(CITATION);
       String bound = citation < 0 ? null : statedBound(note.group(1).substring(0, citation));
@@ -337,6 +324,9 @@ abstract class MismatchMessageTestBase extends NullAwayTestsBase {
   /** A run of carets in a caret row. */
   private static final Pattern CARET_RUN = Pattern.compile("\\^+");
 
+  /** One or more entry numbers sharing a caret, including a single entry number. */
+  private static final Pattern CARET_NUMBERS = Pattern.compile("[0-9]+(?:,[0-9]+)*");
+
   /**
    * Returns why {@code message} breaks these invariants, or an empty list where it holds them:
    *
@@ -345,8 +335,9 @@ abstract class MismatchMessageTestBase extends NullAwayTestsBase {
    *   <li>a message with one mismatch puts at most one caret run under each type line, and in a
    *       numbered message each number appears at most once under each type line, and at most once
    *       under the two source lines together, so one position gets one mark;
-   *   <li>in a numbered message, every numbered entry has its number under the {@code target} line,
-   *       except where the target is an intersection, which has no caret yet (#2202).
+   *   <li>a numbered message has a {@code target} type line and a mark under it for each entry.
+   *       Each group of numbers starts at the same column as a caret run in the preceding caret
+   *       row. An intersection target requires the type line and has no marks yet (#2202).
    * </ul>
    *
    * @param message the text of one diagnostic, without the {@code [NullAway]} prefix and the link
@@ -362,23 +353,34 @@ abstract class MismatchMessageTestBase extends NullAwayTestsBase {
       }
     }
     List<String> sourceNumbers = new ArrayList<>();
+    boolean hasTargetLine = false;
     for (int i = 0; i < lines.length; i++) {
       Matcher typeLine = TYPE_LINE.matcher(lines[i]);
       if (!typeLine.find()) {
         continue;
       }
       String label = typeLine.group(1);
+      hasTargetLine |= label.equals("target");
       int runs = 0;
       List<String> numbers = new ArrayList<>();
+      Set<Integer> caretColumns = new LinkedHashSet<>();
+      Set<String> markedNumbers = new LinkedHashSet<>();
       for (int j = i + 1; j < lines.length; j++) {
         if (CARET_ROW.matcher(lines[j]).matches()) {
           Matcher run = CARET_RUN.matcher(lines[j]);
+          caretColumns.clear();
           while (run.find()) {
             runs++;
+            caretColumns.add(run.start());
           }
         } else if (NUMBER_ROW.matcher(lines[j]).matches()) {
-          for (String number : lines[j].trim().split("[ ,]+")) {
-            numbers.add(number);
+          Matcher group = CARET_NUMBERS.matcher(lines[j]);
+          while (group.find()) {
+            List<String> labels = List.of(group.group().split(","));
+            numbers.addAll(labels);
+            if (caretColumns.contains(group.start())) {
+              markedNumbers.addAll(labels);
+            }
           }
         } else {
           break;
@@ -403,21 +405,24 @@ abstract class MismatchMessageTestBase extends NullAwayTestsBase {
         sourceNumbers.addAll(numbers);
       } else if (isIntersection(lines[i].substring(typeLine.end()))) {
         // known gap #2202: the target line of an intersection has no caret under either component
-        if (!numbers.isEmpty()) {
+        if (runs > 0 || !numbers.isEmpty()) {
           violations.add(
-              "an intersection target now carries numbers; drop the #2202 exception, got:\n"
-                  + message);
+              "an intersection target has a caret or number under it (#2202), got:\n" + message);
         }
       } else {
         for (int number = 1; number <= entries; number++) {
-          if (!numbers.contains(Integer.toString(number))) {
+          if (!markedNumbers.contains(Integer.toString(number))) {
             violations.add(
                 String.format(
-                    "entry %d must have its caret under the target line, got %s:%n%s",
-                    number, numbers, message));
+                    "entry %d must align with a caret under the target line, marked entries are"
+                        + " %s:%n%s",
+                    number, markedNumbers, message));
           }
         }
       }
+    }
+    if (entries > 0 && !hasTargetLine) {
+      violations.add("a numbered message must have a target type line, got:\n" + message);
     }
     if (sourceNumbers.size() != new LinkedHashSet<>(sourceNumbers).size()) {
       violations.add(

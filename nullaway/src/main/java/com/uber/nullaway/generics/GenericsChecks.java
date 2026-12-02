@@ -474,14 +474,14 @@ public final class GenericsChecks {
       Type sourceType,
       VisitorState state) {
     ErrorBuilder errorBuilder = analysis.getErrorBuilder();
-    if (errorBuilder.isSuppressed(messageType, state)) {
-      return;
-    }
-    String message =
-        new NullabilityMismatchMessage(this, config, handler, state).build(targetType, sourceType);
     state.reportMatch(
         errorBuilder.createErrorDescription(
-            new ErrorMessage(messageType, message), analysis.buildDescription(tree), state, null));
+            messageType,
+            () ->
+                new NullabilityMismatchMessage(this, config, handler, state)
+                    .build(targetType, sourceType),
+            analysis.buildDescription(tree),
+            state));
   }
 
   private void reportInvalidReturnTypeError(

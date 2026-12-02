@@ -2,24 +2,34 @@ package com.uber.nullaway.generics;
 
 import static com.uber.nullaway.NullabilityUtil.castToNonNull;
 
+import com.google.common.annotations.VisibleForTesting;
+import com.google.common.base.Equivalence;
 import com.sun.tools.javac.code.BoundKind;
 import com.sun.tools.javac.code.Symbol;
 import com.sun.tools.javac.code.Type;
 import com.sun.tools.javac.code.Types;
 import com.uber.nullaway.Config;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Records each position where {@link CheckIdenticalNullabilityVisitor} rejects the nullness of a
  * source type, so that a diagnostic names the positions the check itself rejected.
  *
- * <p>The visitor reports to this class as it compares: the step it takes into each side before it
- * descends, and the two nodes of every comparison it rejects. A rejected node is not descended
- * into, so the recorded positions are disjoint. Two of them can still share one caret, where both
- * lie below a bound the printer does not show and the caret rises to the wildcard that hides it.
+ * <p>The visitor records the descents leading to rejections and the nodes it rejected. A cached
+ * comparison can have more than one incoming descent. The recorder follows distinct tracking states
+ * into the printed types and counts a shared rejection once per set of caret positions and
+ * comparison direction.
  *
  * <p>Each side is followed in two ways. The steps the check took name the position for the {@code
  * path} line, in the classes it compared. The type the reader wrote is where a caret goes, and the
@@ -36,6 +46,10 @@ import org.jspecify.annotations.Nullable;
  */
 final class NullabilityMismatches {
 
+  /** Receives the declarations of each supertype view computed during projection. */
+  @VisibleForTesting
+  static volatile @Nullable BiConsumer<Symbol.TypeSymbol, Symbol.ClassSymbol> declaredViewListener;
+
   /** What the check required of the source node at a rejected position. */
   enum Relation {
     /** The same nullness as the target node, as for a type argument the source states outright. */
@@ -43,8 +57,8 @@ final class NullabilityMismatches {
     /** A subtype of the target node, as under an upper bound or for the element of an array. */
     SUBTYPE,
     /**
-     * A supertype of the target node, as at the lower bound of a {@code ? super} wildcard and at
-     * the positions compared inside it.
+     * A supertype of the target node, where lower-bound descents put the subtype comparison in the
+     * reverse direction. These descents preserve equality comparisons.
      */
     SUPERTYPE;
 
@@ -144,7 +158,7 @@ final class NullabilityMismatches {
   }
 
   /**
-   * Where the comparison stands. The visitor saves one before a descent and restores it after.
+   * Where a recorded comparison stands in the printed types.
    *
    * @param targetSteps the steps taken into the target, named for the classes compared
    * @param target the target as written
@@ -164,7 +178,7 @@ final class NullabilityMismatches {
    *     {@code ? super} wildcard, where the check asks whether that bound is a subtype of the
    *     source
    */
-  record Frame(
+  private record Frame(
       TypePath targetSteps,
       Track target,
       Track source,
@@ -174,6 +188,160 @@ final class NullabilityMismatches {
       @Nullable HiddenBound hiddenBound,
       Type.@Nullable TypeVar sourceFormal,
       boolean swapped) {}
+
+  /** A rejection or a group of comparisons that leads to at least one rejection. */
+  interface Trace {
+    /** Records the rejected positions where this trace occurs. */
+    void project(NullabilityMismatches recorder);
+  }
+
+  /**
+   * The rejections reached through one descent, with the path to the descent supplied by its
+   * caller.
+   */
+  static class Scope implements Trace {
+    private final @Nullable Consumer<NullabilityMismatches> descend;
+    private @Nullable List<Trace> children;
+
+    private Scope(@Nullable Consumer<NullabilityMismatches> descend) {
+      this.descend = descend;
+    }
+
+    /** Adds a child containing a rejection. */
+    private void add(Trace child) {
+      if (children == null) {
+        children = new ArrayList<>();
+      }
+      children.add(child);
+    }
+
+    @Override
+    public void project(NullabilityMismatches recorder) {
+      if (children == null) {
+        return;
+      }
+      Frame saved = recorder.frame;
+      if (descend != null) {
+        descend.accept(recorder);
+      }
+      for (Trace child : children) {
+        child.project(recorder);
+      }
+      recorder.frame = saved;
+    }
+  }
+
+  /** A completed wildcard comparison that may occur at several paths. */
+  static final class SharedComparison extends Scope {
+    private @Nullable Set<Projection> placements;
+
+    SharedComparison() {
+      super(null);
+    }
+
+    /** Enables projection reuse when another occurrence links to this comparison. */
+    void markShared() {
+      if (placements == null) {
+        placements = new HashSet<>();
+      }
+    }
+
+    @Override
+    public void project(NullabilityMismatches recorder) {
+      // The starting class view is fixed for this comparison. The first occurrence at a
+      // placement supplies the diagnostic's path and bound provenance.
+      if (placements == null || placements.add(Projection.of(recorder.frame))) {
+        super.project(recorder);
+      }
+    }
+  }
+
+  /** The part of a track that can affect the carets reached by later descents. */
+  private record TrackPosition(
+      Track.State state,
+      TypePath path,
+      Equivalence.@Nullable Wrapper<Type> node,
+      Equivalence.@Nullable Wrapper<Type> declared) {
+
+    /** Returns the track's position, or {@code null} if it cannot mark any position. */
+    static @Nullable TrackPosition of(@Nullable Track track) {
+      if (track == null) {
+        return null;
+      }
+      return switch (track.state()) {
+        case LOST -> null;
+        case HIDDEN -> new TrackPosition(track.state(), track.path(), null, null);
+        case LOCATED ->
+            new TrackPosition(
+                track.state(), track.path(), Equivalence.identity().wrap(track.node()), null);
+        case DECLARED ->
+            new TrackPosition(
+                track.state(),
+                track.path(),
+                Equivalence.identity().wrap(track.node()),
+                Equivalence.identity().wrap(castToNonNull(track.declared())));
+      };
+    }
+  }
+
+  /** The tracking state from which a shared comparison projects its rejections. */
+  private record Projection(
+      @Nullable TrackPosition target,
+      @Nullable TrackPosition source,
+      @Nullable TrackPosition view,
+      boolean swapped) {
+
+    /** Returns the projection state for a comparison in {@code frame}. */
+    static Projection of(Frame frame) {
+      return new Projection(
+          TrackPosition.of(frame.target()),
+          TrackPosition.of(frame.source()),
+          TrackPosition.of(frame.view()),
+          frame.swapped());
+    }
+  }
+
+  /** A rejection with its operands in the orientation the visitor used. */
+  private static final class Rejection implements Trace {
+    private final Relation relation;
+    private final Type lhs;
+    private final Type rhs;
+
+    private Rejection(Relation relation, Type lhs, Type rhs) {
+      this.relation = relation;
+      this.lhs = lhs;
+      this.rhs = rhs;
+    }
+
+    @Override
+    public void project(NullabilityMismatches recorder) {
+      recorder.recordRejection(this);
+    }
+  }
+
+  /** One projection of a rejection onto independent caret positions. */
+  private record RejectedPlacement(
+      Rejection rejection,
+      @Nullable TypePath target,
+      @Nullable TypePath source,
+      @Nullable TypePath view,
+      boolean swapped) {}
+
+  /** One caret path extended by a step to a specific declaration. */
+  private record CaretStep(
+      TypePath parent, TypePath.Step.Kind kind, int index, Symbol.@Nullable TypeSymbol formal) {}
+
+  /** A declared type paired with the supertype the comparison views it as. */
+  private record DeclaredView(Equivalence.Wrapper<Type> subtype, Symbol.ClassSymbol supertype) {}
+
+  private final IdentityHashMap<Symbol.TypeSymbol, Type.TypeVar> captureFormals =
+      new IdentityHashMap<>(0);
+  private final Set<RejectedPlacement> rejectedPlacements = new HashSet<>();
+  private final Map<CaretStep, TypePath> caretPaths = new HashMap<>();
+  private final Map<DeclaredView, Optional<Type>> declaredViews = new HashMap<>();
+
+  private final Scope root = new Scope(null);
+  private Scope scope = root;
 
   private Frame frame;
 
@@ -201,24 +369,60 @@ final class NullabilityMismatches {
             false);
   }
 
-  /** Returns the rejected positions, in the order the check compared them. */
+  /** Records the declaration that a new capture instantiates in this comparison. */
+  void recordCapture(Type.CapturedType capture, Type.TypeVar formal) {
+    captureFormals.put(capture.tsym, formal);
+  }
+
+  /** Returns the declaration a capture instantiates, if this comparison created it. */
+  Type.@Nullable TypeVar formalOfCapture(Type.CapturedType capture) {
+    return captureFormals.get(capture.tsym);
+  }
+
+  /** Projects the rejected positions once, in the order the check encountered them. */
   List<Mismatch> mismatches() {
+    root.project(this);
     return mismatches;
   }
 
-  /** Puts back a frame an {@code enter} method returned. */
-  void restore(Frame saved) {
-    frame = saved;
+  /** Puts back the scope saved on descent and keeps the descent if it leads to a rejection. */
+  void restore(Scope saved) {
+    addTo(saved, scope);
+    scope = saved;
+  }
+
+  /** Starts recording {@code next} and returns the surrounding scope. */
+  Scope begin(Scope next) {
+    Scope saved = scope;
+    scope = next;
+    return saved;
+  }
+
+  /** Adds the completed {@code comparison} at the current position. */
+  void reuse(SharedComparison comparison) {
+    comparison.markShared();
+    addTo(scope, comparison);
+  }
+
+  /** Attaches {@code child} only if it leads to a rejection. */
+  private static void addTo(Scope parent, Scope child) {
+    if (child.children != null) {
+      parent.add(child);
+    }
   }
 
   /**
    * Notes that the check compares the left side against {@code rhsView}, the right side {@code rhs}
    * viewed as the class of the left side. At the root of the source, a view of another class is
    * what a caret goes into where the written source does not hold the compared node. Returns the
-   * frame to restore once the comparison ends.
+   * scope to restore once the comparison ends.
    */
-  Frame enterClassComparison(Type rhs, Type rhsView) {
-    Frame saved = frame;
+  Scope enterClassComparison(Type rhs, Type rhsView) {
+    return begin(new Scope(recorder -> recorder.followClassComparison(rhs, rhsView)));
+  }
+
+  /** Projects a class comparison into the written types and their supertype view. */
+  private void followClassComparison(Type rhs, Type rhsView) {
     Type viewedSource = frame.viewedSource();
     Track view = frame.view();
     if (view == null
@@ -247,7 +451,6 @@ final class NullabilityMismatches {
             frame.hiddenBound(),
             frame.sourceFormal(),
             frame.swapped());
-    return saved;
   }
 
   /**
@@ -275,14 +478,27 @@ final class NullabilityMismatches {
     if (declared == null || !declared.tsym.equals(rhs.tsym)) {
       return track;
     }
-    Type view = TypeSubstitutionUtils.asSuper(types, declared, viewClass, config);
+    DeclaredView key = new DeclaredView(Equivalence.identity().wrap(declared), viewClass);
+    Type view =
+        declaredViews
+            .computeIfAbsent(key, ignored -> computeDeclaredView(declared, viewClass))
+            .orElse(null);
     return view == null
         ? Track.lost(track) // diff-coverage: ignore -- a view is a supertype
         : new Track(Track.State.DECLARED, track.node(), track.path(), view);
   }
 
+  /** Computes how a declared supertype carries the written arguments. */
+  private Optional<Type> computeDeclaredView(Type declared, Symbol.ClassSymbol viewClass) {
+    var listener = declaredViewListener;
+    if (listener != null) {
+      listener.accept(declared.tsym, viewClass);
+    }
+    return Optional.ofNullable(TypeSubstitutionUtils.asSuper(types, declared, viewClass, config));
+  }
+
   /** Steps into type argument {@code index} of {@code lhs} and of {@code rhsView}. */
-  Frame enterTypeArgument(int index, Type.ClassType lhs, Type.ClassType rhsView) {
+  Scope enterTypeArgument(int index, Type.ClassType lhs, Type.ClassType rhsView) {
     return enter(
         new ComparisonStep(
             TypePath.Step.Kind.TYPE_ARGUMENT, index, lhs, lhs.getTypeArguments().get(index)),
@@ -294,7 +510,7 @@ final class NullabilityMismatches {
   }
 
   /** Steps into the enclosing type of {@code lhs} and of {@code rhsView}. */
-  Frame enterEnclosingType(Type.ClassType lhs, Type.ClassType rhsView) {
+  Scope enterEnclosingType(Type.ClassType lhs, Type.ClassType rhsView) {
     return enter(
         new ComparisonStep(TypePath.Step.Kind.ENCLOSING_TYPE, -1, lhs, lhs.getEnclosingType()),
         new ComparisonStep(
@@ -302,7 +518,7 @@ final class NullabilityMismatches {
   }
 
   /** Steps into the component types of two arrays. */
-  Frame enterArrayElement(Type.ArrayType lhs, Type.ArrayType rhs) {
+  Scope enterArrayElement(Type.ArrayType lhs, Type.ArrayType rhs) {
     return enter(
         new ComparisonStep(TypePath.Step.Kind.ARRAY_ELEMENT, -1, lhs, lhs.elemtype),
         new ComparisonStep(TypePath.Step.Kind.ARRAY_ELEMENT, -1, rhs, rhs.elemtype));
@@ -312,7 +528,7 @@ final class NullabilityMismatches {
    * Steps into the upper bounds the check compares. A side whose wildcard is {@code null} states
    * its type outright and takes no step.
    */
-  Frame enterUpperBounds(
+  Scope enterUpperBounds(
       @Nullable Type lhsWildcard, Type lhsBound, @Nullable Type rhsWildcard, Type rhsBound) {
     return enter(
         lhsWildcard == null
@@ -327,30 +543,19 @@ final class NullabilityMismatches {
 
   /**
    * Steps into the lower bound of {@code lhsWildcard} and, where {@code rhsWildcard} is not {@code
-   * null}, of that wildcard too, and swaps the sides: the check goes on to ask whether {@code
-   * lhsBound} is a subtype of {@code rhsBound}, so its left side is then the source.
+   * null}, of that wildcard too. The check asks whether {@code lhsBound} is a subtype of {@code
+   * rhsBound}. Each descent swaps the visitor's left and right sides, so a second lower-bound
+   * descent restores the original orientation.
    */
-  Frame enterLowerBounds(
+  Scope enterLowerBounds(
       Type lhsWildcard, Type lhsBound, @Nullable Type rhsWildcard, Type rhsBound) {
-    Frame saved =
-        enter(
-            new ComparisonStep(TypePath.Step.Kind.WILDCARD_LOWER_BOUND, -1, lhsWildcard, lhsBound),
-            rhsWildcard == null
-                ? null
-                : new ComparisonStep(
-                    TypePath.Step.Kind.WILDCARD_LOWER_BOUND, -1, rhsWildcard, rhsBound));
-    frame =
-        new Frame(
-            frame.targetSteps(),
-            frame.target(),
-            frame.source(),
-            frame.viewedSource(),
-            frame.view(),
-            frame.sourceShown(),
-            frame.hiddenBound(),
-            frame.sourceFormal(),
-            !frame.swapped());
-    return saved;
+    return enter(
+        new ComparisonStep(TypePath.Step.Kind.WILDCARD_LOWER_BOUND, -1, lhsWildcard, lhsBound),
+        rhsWildcard == null
+            ? null
+            : new ComparisonStep(
+                TypePath.Step.Kind.WILDCARD_LOWER_BOUND, -1, rhsWildcard, rhsBound),
+        true);
   }
 
   /**
@@ -358,24 +563,40 @@ final class NullabilityMismatches {
    * side does not stand in {@code relation} to the left.
    */
   void reject(Relation relation, Type lhsNode, Type rhsNode) {
+    scope.add(new Rejection(relation, lhsNode, rhsNode));
+  }
+
+  /** Projects a rejection once at each distinct placement in the written types. */
+  private void recordRejection(Rejection rejection) {
     boolean swapped = frame.swapped();
-    Type targetNode = swapped ? rhsNode : lhsNode;
-    Type sourceNode = swapped ? lhsNode : rhsNode;
-    Track target = frame.target();
-    Track source = frame.source();
     Track view = frame.view();
+    TypePath targetCaret = frame.target().caret();
+    TypePath sourceCaret = frame.source().caret();
+    TypePath viewCaret = sourceCaret == null && view != null ? view.caret() : null;
+    if (!rejectedPlacements.add(
+        new RejectedPlacement(rejection, targetCaret, sourceCaret, viewCaret, swapped))) {
+      return;
+    }
     mismatches.add(
         new Mismatch(
-            swapped ? relation.swapped() : relation,
+            swapped ? rejection.relation.swapped() : rejection.relation,
             frame.targetSteps(),
-            targetNode,
-            sourceNode,
-            target.caret(),
-            source.caret(),
+            swapped ? rejection.rhs : rejection.lhs,
+            swapped ? rejection.lhs : rejection.rhs,
+            targetCaret,
+            sourceCaret,
             frame.viewedSource(),
-            view == null ? null : view.caret(),
+            viewCaret,
             frame.sourceShown(),
             frame.hiddenBound()));
+  }
+
+  /** Extends a caret path, sharing the resulting position across tracks that reach it. */
+  private TypePath appendCaret(TypePath path, TypePath.Step step) {
+    Type.TypeVar formal = step.formal();
+    return caretPaths.computeIfAbsent(
+        new CaretStep(path, step.kind(), step.index(), formal == null ? null : formal.tsym),
+        ignored -> path.then(step));
   }
 
   /**
@@ -389,10 +610,21 @@ final class NullabilityMismatches {
   private record ComparisonStep(TypePath.Step.Kind kind, int index, Type parent, Type child) {}
 
   /**
-   * Takes one step on each side the visitor names, and returns the frame from before it. A {@code
+   * Records one step on each side the visitor names and returns the surrounding scope. A {@code
    * null} step leaves that side where it is.
    */
-  private Frame enter(@Nullable ComparisonStep lhs, @Nullable ComparisonStep rhs) {
+  private Scope enter(@Nullable ComparisonStep lhs, @Nullable ComparisonStep rhs) {
+    return enter(lhs, rhs, false);
+  }
+
+  /** Records a descent that may reverse the comparison, as when entering a lower bound. */
+  private Scope enter(@Nullable ComparisonStep lhs, @Nullable ComparisonStep rhs, boolean swap) {
+    return begin(new Scope(recorder -> recorder.followComparisonStep(lhs, rhs, swap)));
+  }
+
+  /** Projects the visitor's steps into the written types. */
+  private void followComparisonStep(
+      @Nullable ComparisonStep lhs, @Nullable ComparisonStep rhs, boolean swap) {
     Frame saved = frame;
     ComparisonStep targetStep = saved.swapped() ? rhs : lhs;
     ComparisonStep sourceStep = saved.swapped() ? lhs : rhs;
@@ -436,8 +668,7 @@ final class NullabilityMismatches {
             sourceShown,
             hiddenBound,
             sourceFormal,
-            saved.swapped());
-    return saved;
+            saved.swapped() ^ swap);
   }
 
   /** Names {@code step} for the {@code path} line, in the class the comparison stepped from. */
@@ -469,7 +700,7 @@ final class NullabilityMismatches {
    * Follows {@code step} of the comparison in the written type {@code track} follows, as the class
    * comment describes.
    */
-  private static Track follow(Track track, ComparisonStep step) {
+  private Track follow(Track track, ComparisonStep step) {
     return switch (track.state()) {
       case HIDDEN, LOST -> track;
       case DECLARED -> followDeclared(track, step);
@@ -491,13 +722,15 @@ final class NullabilityMismatches {
    * bound. Returns {@code null} where it is of another kind, and for the enclosing type of a
    * top-level class, which is not a class type.
    */
-  private static @Nullable Track childByPosition(Track track, ComparisonStep step) {
+  private @Nullable Track childByPosition(Track track, ComparisonStep step) {
     Type node = track.node();
     if (!hasClassOfParent(node, step)) {
       return null;
     }
     Type child = TypePath.childAt(node, step.kind(), step.index());
-    return child == null ? null : Track.located(child, track.path().then(comparedStep(step)));
+    return child == null
+        ? null
+        : Track.located(child, appendCaret(track.path(), comparedStep(step)));
   }
 
   /**
@@ -519,7 +752,7 @@ final class NullabilityMismatches {
    * supertype, since the annotation is not written at the argument; a step below it, or a class
    * comparison at it ({@link #viewedAs}), goes on from the written type argument.
    */
-  private static Track followDeclared(Track track, ComparisonStep step) {
+  private Track followDeclared(Track track, ComparisonStep step) {
     Track argument = writtenArgumentAt(track);
     if (argument != null) {
       return follow(argument, step);
@@ -549,7 +782,7 @@ final class NullabilityMismatches {
    * The written argument holds every node below that type variable, so a comparison that goes on
    * below it goes on from there.
    */
-  private static @Nullable Track writtenArgumentAt(Track track) {
+  private @Nullable Track writtenArgumentAt(Track track) {
     return track.state() == Track.State.DECLARED
             && track.declared() instanceof Type.TypeVar typeVariable
             && !(typeVariable instanceof Type.CapturedType)
@@ -562,7 +795,7 @@ final class NullabilityMismatches {
    * where {@code typeVariable} is a type parameter of the class of {@code written} or of a class
    * enclosing it, or {@code null} where it is neither.
    */
-  private static @Nullable Track writtenArgumentFor(
+  private @Nullable Track writtenArgumentFor(
       Type.TypeVar typeVariable, Type.ClassType written, TypePath path) {
     Type declaredForm = written.tsym.type;
     Type actual = written;
@@ -577,13 +810,14 @@ final class NullabilityMismatches {
         }
         Type argument = arguments.next();
         if (formal.tsym.equals(typeVariable.tsym)) {
-          return Track.located(argument, actualPath.then(typeArgumentStep(actualClass, index)));
+          return Track.located(
+              argument, appendCaret(actualPath, typeArgumentStep(actualClass, index)));
         }
         index++;
       }
       declaredForm = declaredClass.getEnclosingType();
       actual = actualClass.getEnclosingType();
-      actualPath = actualPath.then(TypePath.Step.enclosingType());
+      actualPath = appendCaret(actualPath, TypePath.Step.enclosingType());
     }
     return null; // diff-coverage: ignore -- a supertype names only the type variables in scope
   }
