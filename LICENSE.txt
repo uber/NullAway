@@ -200,3 +200,183 @@
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+
+
+========================================================================
+Third-party components
+========================================================================
+
+The following notices supplement the Apache License, Version 2.0 above.
+They identify third-party material and its applicable license notices;
+they do not replace the licenses applicable to that material. Concrete
+paths, provenance references, and outstanding release checks are recorded
+in THIRD_PARTY.md.
+
+------------------------------------------------------------------------
+Apache License, Version 2.0
+------------------------------------------------------------------------
+
+This product includes software derived from Google Error Prone:
+  Copyright 2014 Google Inc. All Rights Reserved.
+  Modifications copyright (C) 2017 Uber Technologies, Inc.
+The five files retaining these headers are Nullness.java and dataflow/
+AccessPathNullnessAnalysis.java, AccessPathNullnessPropagation.java,
+DataFlow.java, and NullnessStore.java under nullaway/src/main/java/com/uber/
+nullaway/. Additional Error Prone adaptations are identified in
+ErrorBuilder.java and NullabilityUtil.java, including MoreAnnotations:
+  Copyright 2012 The Error Prone Authors.
+See https://github.com/google/error-prone and the Apache license above.
+
+This product includes the Gradle wrapper scripts and JAR and code adapted
+from an official Gradle code-coverage sample:
+  gradlew: Copyright © 2015 the original authors.
+  gradlew.bat: Copyright 2015 the original author or authors.
+The wrapper JAR identifies Gradle, Inc. as its implementation vendor and
+contains META-INF/LICENSE (Apache-2.0). See https://github.com/gradle/gradle
+and the Apache license above. The downloaded Gradle distribution is not
+included in this source tree. The checked-in wrapper checksum matches the
+published Gradle 9.8.0 wrapper; its configured runtime is Gradle 9.9.2.
+See THIRD_PARTY.md for verification. The distribution NOTICE is preserved for
+reference in licenses/NOTICE-Gradle.txt; its dependency list is not a list
+of components bundled in the wrapper JAR.
+
+The JavaSourceFromString helper in jmh/src/main/java/com/uber/nullaway/jmh/
+NullawayJavac.java is adapted from Apache Pig. See the Apache license above
+and NOTICE. The upstream notice is preserved, without alteration, in
+licenses/NOTICE-Apache-Pig.txt; notices for Pig's unrelated dependencies do
+not describe software included by that helper.
+
+------------------------------------------------------------------------
+MIT License
+------------------------------------------------------------------------
+
+The following files under nullaway/src/main/java/com/uber/nullaway/
+fixserialization/scanners/ are licensed under the MIT License:
+  ExpressionToSymbolScanner.java
+  OriginLocation.java
+  OriginScanner.java
+  Copyright (c) 2025 Nima Karimipour
+The full license and copyright notice are in
+licenses/MIT-Nima-Karimipour.txt and remain in the source files.
+
+The two example AI disclosures in CONTRIBUTING.md and
+.github/PULL_REQUEST_TEMPLATE.md are taken from JabRef's AI Usage Policy:
+  Copyright © 2003-2026 JabRef Authors
+The full upstream MIT license is in licenses/MIT-JabRef.txt.
+Reference: https://github.com/JabRef/jabref/blob/main/AI_USAGE_POLICY.md
+
+The resolved JDK tool Shadow JARs include Checker Framework qualifiers
+(org.checkerframework:checker-qual:3.12.0):
+  Copyright 2004-present by the Checker Framework developers
+The original full MIT license is preserved per dependency and copied
+verbatim to licenses/MIT-Checker-Qual.txt.
+
+------------------------------------------------------------------------
+Creative Commons Attribution 2.5 Generic (CC-BY-2.5)
+------------------------------------------------------------------------
+
+The resolved JDK tool Shadow JARs include jsr305:3.0.2. Its concurrency
+annotations GuardedBy, Immutable, NotThreadSafe, and ThreadSafe under
+javax.annotation.concurrent carry these source notices:
+  Copyright (c) 2005 Brian Goetz
+  Released under the Creative Commons Attribution License
+    (http://creativecommons.org/licenses/by/2.5)
+  Official home: http://www.jcip.net
+The full original header is in licenses/NOTICE-JSR305.txt and the full
+license text is in licenses/CC-BY-2.5.txt. These component-specific terms
+are retained in addition to the artifact POM's Apache-2.0 declaration;
+they are not replaced by the Apache or CC-BY-4.0 licenses in this product.
+
+------------------------------------------------------------------------
+Creative Commons Attribution 4.0 International (CC-BY-4.0)
+------------------------------------------------------------------------
+
+CODE_OF_CONDUCT.md is adapted from Contributor Covenant version 1.4,
+authored by Coraline Ada Ehmke and contributors. NullAway customized the
+scope and enforcement/reporting provisions. The upstream attribution in
+the document is retained. The full historical upstream license text is
+in licenses/CC-BY-4.0.md.
+Reference: https://www.contributor-covenant.org/version/1/4/
+License: https://creativecommons.org/licenses/by/4.0/
+
+------------------------------------------------------------------------
+Generated model resources: upstream licensing and release review
+------------------------------------------------------------------------
+
+nullaway/src/main/resources/jspecify-jdk.astubx is generated from the
+annotated JSpecify JDK. The regeneration script pins revision
+97c11a79c590cf8bc3713b19ff461f045dbc8309 of https://github.com/jspecify/jdk.
+That source is OpenJDK-derived, not the separately published Apache-2.0
+JSpecify annotations library. Its upstream GPL version 2 license, with
+the Classpath exception applicable to designated files, is reproduced
+verbatim in licenses/GPL-2.0-with-classpath-exception-JSpecify-JDK.txt.
+Upstream additional licensing information is preserved verbatim in
+licenses/JSpecify-JDK-ADDITIONAL_LICENSE_INFO.txt. Oracle and/or its
+affiliates and other upstream contributors hold source copyrights.
+
+Four Android jarinfer.astubx resources under jar-infer/ are generated
+from Android/AOSP inputs. AOSP is predominantly Apache-2.0, with
+component-specific exceptions; the exact input revisions and applicable
+notices for these generated resources have not been established here.
+
+Recording these source licenses does not determine the copyright or
+license status of the generated model data, establish the exact inputs
+of the checked-in binaries, or resolve their redistribution obligations.
+These are open release-review items detailed in THIRD_PARTY.md.
+
+------------------------------------------------------------------------
+Shaded binary distributions (not vendored dependency source)
+------------------------------------------------------------------------
+
+The JarInfer CLI and JDK model-generation tools use Shadow. Their resolved
+DEPENDENCIES.txt inventories were read and matched to the inventories in
+the three built Shadow JARs. THIRD_PARTY.md records the exact selections
+and preserved legal resources separately from outstanding legal review.
+
+Apache-2.0 components in these resolved inventories include Gson, Error
+Prone annotations, Guava, failureaccess, the empty listenablefuture
+conflict-avoidance artifact, J2ObjC annotations, JSpecify annotations,
+Commons CLI, Commons IO, JCTools, and the Apache-licensed portions of JSR-305.
+Their terms are reproduced above and in licenses/Apache-2.0-bundled.txt,
+a verbatim copy of the preserved Guava license. This shared full text
+also covers Apache-licensed artifacts lacking a license resource in their
+own JAR. Component-specific JSR-305 CC-BY-2.5 terms are set out above.
+J2ObjC source attribution includes "Copyright 2012 Google Inc. All Rights
+Reserved."; JSpecify includes "Copyright 2018-2020 The JSpecify Authors."
+
+The original Commons CLI 1.11.0 and Commons IO 2.22.0 Apache licenses and
+notices are preserved per dependency. Their notices are also reproduced
+verbatim in licenses/NOTICE-Commons-CLI.txt and
+licenses/NOTICE-Commons-IO.txt.
+
+JarInfer includes ASM and ASM Tree 9.11.1 under BSD-3-Clause; the full
+upstream copyright and license text is in licenses/BSD-3-Clause-ASM.txt.
+It includes WALA Core, Shrike, and Util 1.9.0, whose release root license
+and POMs identify EPL-2.0; the full text is in licenses/EPL-2.0-WALA.txt.
+Historical WALA source headers also reference EPL-1.0, supplied in full
+in licenses/EPL-1.0.txt. Applicable EPL/source-access and release-policy
+obligations still require legal review; the resolved versions and these
+license texts are no longer unverified inventory items.
+
+JarInfer includes JCTools Core 4.0.7 under Apache-2.0. Its original full
+release license is preserved in licenses/Apache-2.0-JCTools.txt.
+Reference: https://github.com/JCTools/JCTools/blob/v4.0.7/LICENSE
+
+JarInfer also includes org.json:json:20260814. Its release LICENSE states
+"Public Domain."; that complete declaration is reproduced verbatim in
+licenses/Public-Domain-JSON-java.txt. It is not the differently worded
+license used by older JSON-java releases.
+
+The successful packaging builds do not establish legal release approval.
+Common Gradle Jar packaging copies LICENSE.txt, NOTICE, THIRD_PARTY.md,
+and licenses/ under META-INF, and Shadow preserves original dependency
+license/notice resources in artifact-specific directories. The packaging
+checker verifies the project legal files and preserved dependency texts
+in built archives. Packaging these texts does not clear the source-model
+provenance and redistribution release blockers recorded in THIRD_PARTY.md.
+
+Ordinary build, test, compile-only, and separately resolved runtime
+dependencies are not treated as vendored source merely because they are
+declared in the build. The main NullAway JAR is not a Shadow JAR; its
+ordinary dependencies are not automatically bundled. Any dependency
+actually redistributed must retain its applicable licenses and notices.
