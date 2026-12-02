@@ -2,7 +2,9 @@ package com.uber.nullaway.dataflow;
 
 import static com.google.common.truth.Truth.assertWithMessage;
 
+import com.google.errorprone.CompilationTestHelper;
 import com.uber.nullaway.NullAwayTestsBase;
+import com.uber.nullaway.generics.JSpecifyJavacConfig;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -152,17 +154,114 @@ public class DataflowRunCountTests extends NullAwayTestsBase {
         .isEqualTo(1);
   }
 
+  @Test
+  public void failingCallsNestedInBlockLambdasAvoidRepeatedDataflowRuns() {
+    checkFailingLambdaChain(true);
+  }
+
+  @Test
+  public void failingCallsNestedInExpressionLambdasAvoidRepeatedDataflowRuns() {
+    checkFailingLambdaChain(false);
+  }
+
+  @Test
+  public void dependentReferenceQualifierDoesNotRepeatLambdaDataflowAfterContradiction() {
+    List<String> runs =
+        runsWhileCompiling(
+            inferenceWarningsHelper(),
+            """
+            import java.util.function.Supplier;
+            import org.jspecify.annotations.NullMarked;
+            @NullMarked
+            class Foo {
+              record Box<T>(T value) {}
+              static <T> Box<T> box(T value) { return new Box<>(value); }
+              static <T> void rejectNull(T value, Supplier<Supplier<T>> reference) {}
+              void boundReference() {
+                // BUG: Diagnostic contains: inference failure: type variable T is constrained to be @Nullable
+                rejectNull(null, () -> {
+                  String value = "leaf";
+                  return box(value)::value;
+                });
+              }
+            }
+            """);
+    assertWithMessage("dataflow runs for the lambda returning box(value)::value")
+        .that(Collections.frequency(runs, "lambda"))
+        .isEqualTo(1);
+  }
+
   /**
-   * Compiles {@code source} as {@code Foo.java}, expecting the diagnostics its {@code // BUG:
-   * Diagnostic contains:} comments mark and no others, and returns one entry per dataflow run: the
-   * method name for a method, {@code lambda <first parameter>} for a lambda, and {@code
-   * initializer} for an initializer.
+   * Checks that every failing call is diagnosed and lambda dataflow runs grow with chain length.
+   */
+  private void checkFailingLambdaChain(boolean blockBody) {
+    int depth = 20;
+    String call = "\"leaf\"";
+    for (int level = 0; level < depth; level++) {
+      String body =
+          blockBody
+              ? "{\n"
+                  + (level == 0 ? "" : call + ";\n")
+                  + "String value = \"leaf\";\nreturn value;\n}"
+              : "identity(\n" + call + "\n)";
+      call =
+          "// BUG: Diagnostic contains: inference failure: type variable T is constrained to be @Nullable\n"
+              + "rejectNull(null, () -> "
+              + body
+              + ")";
+    }
+    List<String> runs =
+        runsWhileCompiling(
+            inferenceWarningsHelper(),
+            """
+            import java.util.function.Supplier;
+            import org.jspecify.annotations.NullMarked;
+            @NullMarked
+            class Foo {
+              static <T> T rejectNull(T value, Supplier<T> supplier) { return value; }
+              static String identity(String value) { return value; }
+              void nestedCalls() {
+                %s;
+              }
+            }
+            """
+                .formatted(call));
+    int lambdaRuns = Collections.frequency(runs, "lambda");
+    assertWithMessage("lambda dataflow runs for %s nested failing calls", depth)
+        .that(lambdaRuns)
+        .isAtLeast(depth - 1);
+    // Allow two runs per lambda. Refining returns after every contradiction took over 400 runs.
+    assertWithMessage("lambda dataflow runs for %s nested failing calls", depth)
+        .that(lambdaRuns)
+        .isAtMost(2 * depth);
+  }
+
+  /** Creates a JSpecify test helper that reports generic inference failures. */
+  private CompilationTestHelper inferenceWarningsHelper() {
+    return makeTestHelperWithArgs(
+        JSpecifyJavacConfig.withJSpecifyModeArgs(
+            List.of(
+                "-XepOpt:NullAway:OnlyNullMarked=true",
+                "-XepOpt:NullAway:WarnOnGenericInferenceFailure=true")));
+  }
+
+  /**
+   * Compiles {@code source} with the default test arguments and returns the dataflow run labels.
    */
   private List<String> runsWhileCompiling(String source) {
+    return runsWhileCompiling(defaultCompilationHelper, source);
+  }
+
+  /**
+   * Compiles {@code source} as {@code Foo.java}, checks its diagnostic markers, and returns one
+   * entry per dataflow run: the method name for a method, {@code lambda} followed by the first
+   * parameter name if present for a lambda, and {@code initializer} for an initializer.
+   */
+  private List<String> runsWhileCompiling(CompilationTestHelper helper, String source) {
     List<String> runs = Collections.synchronizedList(new ArrayList<>());
     RunOnceForwardAnalysisImpl.runListener = ast -> runs.add(label(ast));
     try {
-      defaultCompilationHelper.addSourceLines("Foo.java", source).doTest();
+      helper.addSourceLines("Foo.java", source).doTest();
     } finally {
       RunOnceForwardAnalysisImpl.runListener = null;
     }
@@ -174,7 +273,8 @@ public class DataflowRunCountTests extends NullAwayTestsBase {
       return method.getMethod().getName().toString();
     }
     if (ast instanceof UnderlyingAST.CFGLambda lambda) {
-      return "lambda " + lambda.getLambdaTree().getParameters().get(0).getName();
+      var parameters = lambda.getLambdaTree().getParameters();
+      return parameters.isEmpty() ? "lambda" : "lambda " + parameters.get(0).getName();
     }
     return "initializer";
   }
