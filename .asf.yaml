@@ -1,0 +1,74 @@
+# Repository settings applied by ASF Infra on every push to the default branch.
+# Reference: https://github.com/apache/infrastructure-asfyaml
+github:
+  enabled_merge_buttons:
+    squash: true
+    # The PR description becomes the body of the squashed commit.
+    squash_commit_message: PR_TITLE_AND_DESC
+    merge: false
+    rebase: false
+  pull_requests:
+    allow_auto_merge: true
+    del_branch_on_merge: true
+  # The ruleset names match the rulesets created before the transfer,
+  # so Infra updates those rulesets in place instead of adding new ones.
+  rulesets:
+    - name: master-no-deletions-or-force-pushes
+      target: branch
+      enforcement: active
+      conditions:
+        ref_name:
+          include:
+            - "~DEFAULT_BRANCH"
+          exclude: []
+      rules:
+        - type: deletion
+        - type: non_fast_forward
+    - name: master-pr-rules
+      target: branch
+      enforcement: active
+      conditions:
+        ref_name:
+          include:
+            - "~DEFAULT_BRANCH"
+          exclude: []
+      rules:
+        - type: required_linear_history
+        - type: pull_request
+          parameters:
+            required_approving_review_count: 1
+            dismiss_stale_reviews_on_push: false
+            require_code_owner_review: false
+            require_last_push_approval: false
+            required_review_thread_resolution: false
+            require_extra_approval_for_unattributed_changes: true
+            allowed_merge_methods:
+              - squash
+        - type: merge_queue
+          parameters:
+            merge_method: SQUASH
+            grouping_strategy: ALLGREEN
+            max_entries_to_build: 5
+            min_entries_to_merge: 1
+            max_entries_to_merge: 5
+            min_entries_to_merge_wait_minutes: 5
+            check_response_timeout_minutes: 60
+    # Required checks use the convenience syntax: it converts app_slug to the integer
+    # integration_id that GitHub expects, while the raw syntax passes integration_id as a string.
+    - name: master-required-checks
+      type: branch
+      branches:
+        includes:
+          - "~DEFAULT_BRANCH"
+        excludes: []
+      # master-no-deletions-or-force-pushes already carries these rules.
+      restrict_deletion: false
+      restrict_force_push: false
+      required_status_checks_strict: true
+      required_status_checks:
+        - name: CI gate
+          app_slug: github-actions
+        - name: Validate renovate.json
+          app_slug: github-actions
+        - name: zizmor
+          app_slug: github-actions

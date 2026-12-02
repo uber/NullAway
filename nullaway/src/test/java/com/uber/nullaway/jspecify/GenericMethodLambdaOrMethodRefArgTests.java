@@ -165,6 +165,39 @@ public class GenericMethodLambdaOrMethodRefArgTests extends NullAwayTestsBase {
   }
 
   @Test
+  public void inlineGenericMethodReferenceWithBoundBetweenInferredVariables() {
+    makeHelper()
+        .addSourceLines(
+            "InlineBound.java",
+            """
+            package com.uber;
+            import java.util.function.BiFunction;
+            import java.util.function.Consumer;
+            import org.jspecify.annotations.NullMarked;
+            import org.jspecify.annotations.Nullable;
+            @NullMarked
+            class InlineBound {
+              static <U extends @Nullable Object, T extends U> T forward(T value, Consumer<U> consumer) {
+                consumer.accept(value);
+                return value;
+              }
+              static void acceptsNull(
+                  BiFunction<@Nullable String, Consumer<@Nullable String>, @Nullable String> fn) {}
+              static void rejectsNull(
+                  BiFunction<@Nullable String, Consumer<String>, @Nullable String> fn) {}
+              static void nullableConsumer() {
+                acceptsNull(InlineBound::forward);
+              }
+              static void nonNullConsumer() {
+                // TODO (#2199): Expect a diagnostic when inference enforces T extends U.
+                rejectsNull(InlineBound::forward);
+              }
+            }
+            """)
+        .doTest();
+  }
+
+  @Test
   public void genericMethodReferenceInferenceFailureSuppressesOnlyDependentCompatibilityErrors() {
     assertThat(compileGenericMethodReferenceDiagnostics(true))
         .containsExactly(
