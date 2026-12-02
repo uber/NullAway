@@ -66,6 +66,7 @@ if (currentJavaVersion == JavaVersion.VERSION_21) {
 }
 
 subprojects { project ->
+    apply from: rootProject.file('config/license-packaging.gradle')
     project.apply plugin: "net.ltgt.errorprone"
     project.dependencies {
         errorprone libs.error.prone.core
