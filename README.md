@@ -157,9 +157,10 @@ For help with setup, configuration, and usage, see the [configuration guide](htt
 
 ## Contributors
 
-We'd love for you to contribute to NullAway!  Please note that once
-you create a pull request, you will be asked to sign our [Uber Contributor License Agreement](https://docs.google.com/a/uber.com/forms/d/1pAwS_-dA1KhPlfxzYLBqK6rsSWwRwH95OCCZrcsY5rk/viewform).
+We'd love for you to contribute to Apache NullAway! See [CONTRIBUTING.md](CONTRIBUTING.md)
+and the [ASF contributor agreements](https://www.apache.org/licenses/contributor-agreements.html).
 
 ## License
 
-NullAway is licensed under the MIT license.  See the LICENSE.txt file for more information.
+NullAway is licensed under the Apache License, Version 2.0. See [LICENSE.txt](LICENSE.txt),
+[NOTICE](NOTICE), and the [third-party inventory](THIRD_PARTY.md) for component-specific terms and attribution.
