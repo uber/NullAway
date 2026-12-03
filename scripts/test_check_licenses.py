@@ -173,6 +173,7 @@ class ExclusionTests(TemporaryFilesTestCase):
             "LICENSE.txt",
             "NOTICE",
             "licenses/*",
+            "AGENTS.md",
             "CLAUDE.md",
             "renovate.json",
             ".github/third-party/calcite/sql-select-operator-hints.patch",

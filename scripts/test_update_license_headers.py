@@ -467,6 +467,7 @@ class TemporaryGitRepositoryTests(unittest.TestCase):
 
     def test_excluded_formats_wrappers_and_third_party_notices_are_untouched(self):
         fixtures = {
+            "AGENTS.md": "# Agent instructions\n\nKeep the original instructions unchanged.\n",
             "gradlew": "#!/bin/sh\n# Copyright 2015 the original authors.\necho ok\n",
             "gradlew.bat": "@rem Copyright 2015 the original authors.\r\n",
             "gradle/wrapper/gradle-wrapper.jar": b"PK\x03\x04\x00\xff",

@@ -26,8 +26,8 @@ Only Uber-only license headers are replaced. Other copyright/license notices
 (including mixed Google/Uber notices and generated Gradle wrappers) are retained.
 This mechanical migration assumes the copyright owners have authorized it.
 Binaries, upstream patches, JSON (which cannot contain comments), and the legal
-LICENSE/NOTICE texts and licenses/ directory are excluded. Untracked files and
-build output are never visited. In Java, an Uber-only MIT block immediately after
+LICENSE/NOTICE texts, licenses/ directory, and root AGENTS.md are excluded.
+Untracked files and build output are never visited. In Java, an Uber-only MIT block immediately after
 the package declaration is removed before migrating the top header. Source
 strings and other body comments are not modified.
 """
@@ -89,6 +89,8 @@ NAMED_STYLES = {
 }
 # Generated upstream scripts must retain their original notices.
 UPSTREAM_FILES = {"gradlew", "gradlew.bat"}
+# Agent instructions are loaded into every context; keep boilerplate out.
+HEADERLESS_FILES = {"AGENTS.md"}
 
 
 def render_header(style, newline):
@@ -214,7 +216,7 @@ def main():
         style = NAMED_STYLES.get(name, STYLES.get(relative.suffix))
         path = ROOT / relative
         if (relative.parts[0] == "licenses" or name in UPSTREAM_FILES
-                or style is None or path.is_symlink()):
+                or name in HEADERLESS_FILES or style is None or path.is_symlink()):
             skipped += 1
             continue
         original = path.read_bytes()

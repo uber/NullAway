@@ -21,8 +21,10 @@ LICENSE.txt
 NOTICE
 licenses/*
 
-# Git symlink to AGENTS.md, which is scanned. Do not follow symlinks or
-# require a source header in their target-name placeholders on Windows.
+# Agent instructions omit boilerplate to avoid loading it into every context.
+AGENTS.md
+# Git symlink to those instructions; do not follow it or require a header in
+# the target-name placeholder used by Git on Windows.
 CLAUDE.md
 
 # Strict JSON does not permit a comment header.
