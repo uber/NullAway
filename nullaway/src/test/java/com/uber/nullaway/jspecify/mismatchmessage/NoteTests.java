@@ -4,13 +4,91 @@ import java.util.Map;
 import org.junit.Test;
 
 /**
- * A {@code note:} line says where the source takes a nullness its printed form does not show: the
- * upper bound an unbounded or lower-bounded wildcard takes from its type parameter, or the upper
- * bound of a captured wildcard. It prints the class the wildcard is a type argument of, with every
- * other type argument whose printed form contains {@code ?} or {@code <} written as {@code ...}. A
- * source that prints its own nullness gets no note.
+ * A target wildcard note gives the upper bound used at a marked {@code ?}. A source note says where
+ * the source takes a nullness its printed form does not show: the upper bound an unbounded or
+ * lower-bounded wildcard takes from its type parameter, or the upper bound of a captured wildcard.
+ * It prints the class the wildcard is a type argument of, with every other type argument whose
+ * printed form contains {@code ?} or {@code <} written as {@code ...}. A source that prints its own
+ * nullness gets no note.
  */
 public class NoteTests extends MismatchMessageTestBase {
+
+  @Test
+  public void eachMarkedTargetWildcardGetsItsOwnBound() {
+    assertMessage(
+        """
+        incompatible nullability in type argument for A of Trio -> upper bound of wildcard -> type argument for E of List and 2 other differing positions: source has @Nullable String where target requires String
+            source: Trio<List<@Nullable String>, List<@Nullable Integer>, List<@Nullable String>>
+                              ^^^^^^^^^^^^^^^^        ^^^^^^^^^^^^^^^^^        ^^^^^^^^^^^^^^^^
+                              1                       2                        3
+            target: Trio<?, ?, ?>
+                         ^  ^  ^
+                         1  2  3
+         \s
+            1. path: type argument for A of Trio -> upper bound of wildcard -> type argument for E of List
+               source: @Nullable String
+               target: String
+               note: for the marked ? in the target, NullAway uses the upper bound List<String>
+         \s
+            2. path: type argument for B of Trio -> upper bound of wildcard -> type argument for E of List
+               source: @Nullable Integer
+               target: Integer
+               note: for the marked ? in the target, NullAway uses the upper bound List<Integer>
+         \s
+            3. path: type argument for C of Trio -> upper bound of wildcard -> type argument for E of List
+               source: @Nullable String
+               target: String
+               note: for the marked ? in the target, NullAway uses the upper bound List<String>
+        """,
+        """
+        interface Trio<A extends List<String>, B extends List<Integer>, C extends List<String>> {}
+        void take(Trio<?, ?, ?> target) {}
+        void test(Trio<List<@Nullable String>, List<@Nullable Integer>, List<@Nullable String>> source) {
+          // BUG: Diagnostic matches: MESSAGE
+          take(source);
+        }
+        """);
+  }
+
+  @Test
+  public void targetWildcardWithAnExplicitLowerBoundGetsNoBareWildcardNote() {
+    assertMessage(
+        """
+        incompatible nullability in type argument for E of List -> lower bound of wildcard -> type argument for E of List -> upper bound of wildcard: source has Object where target requires a supertype of @Nullable Object
+            source: List<? super List<? extends Object>>
+                                                ^^^^^^
+            target: List<? super List<? super String>>
+                                      ^^^^^^^^^^^^^^
+        """,
+        """
+        void take(List<? super List<? super String>> target) {}
+        void test(List<? super List<? extends Object>> source) {
+          // BUG: Diagnostic matches: MESSAGE
+          take(source);
+        }
+        """);
+  }
+
+  @Test
+  public void targetWildcardWhoseUpperBoundContainsACaptureGetsNoNote() {
+    assertMessage(
+        """
+        incompatible nullability in type argument for T of Box -> upper bound of wildcard -> type argument for B of Pair: source has @Nullable String where target requires String
+            source: Box<Integer, Pair<Integer, @Nullable String>>
+                                               ^^^^^^^^^^^^^^^^
+            target: Box<?, ?>
+                           ^
+        """,
+        """
+        interface Pair<A, B extends @Nullable Object> {}
+        interface Box<X, T extends Pair<X, String>> {}
+        void take(Box<?, ?> target) {}
+        void test(Box<Integer, Pair<Integer, @Nullable String>> source) {
+          // BUG: Diagnostic matches: MESSAGE
+          take(source);
+        }
+        """);
+  }
 
   @Test
   public void distinctBoundsWithTheSameSimpleNameDoNotShareProvenance() {

@@ -116,6 +116,7 @@ public class SharedComparisonTests extends MismatchMessageTestBase {
             2. path: type argument for T of Box -> upper bound of wildcard -> type argument for A of Pair -> type argument for E of W -> upper bound of wildcard
                source: @Nullable String
                target: String
+               note: for the marked ? in the target, NullAway uses the upper bound Pair<W<? extends String>, W<? extends String>>
          \s
             3. path: type argument for T of Box -> upper bound of wildcard -> type argument for B of Pair -> type argument for E of W -> upper bound of wildcard
                source: @Nullable String
@@ -155,6 +156,7 @@ public class SharedComparisonTests extends MismatchMessageTestBase {
                source: @Nullable Object
                target: Object
                note: the unbounded wildcard ? in W<?> has the upper bound of type parameter X of W, which is @Nullable Object (JLS 5.1.10)
+               note: for the marked ? in the target, NullAway uses the upper bound Pair<W<? extends Object>, W<? extends Object>>
         """,
         """
         interface W<X extends @Nullable Object> {}
@@ -177,6 +179,7 @@ public class SharedComparisonTests extends MismatchMessageTestBase {
             source: Box<W<? extends List<String>>, Pair<Sub<String>, Sub<Integer>>>
             target: Box<W<? extends List<String>>, ?>
                                                    ^
+            note: for the marked ? in the target, NullAway uses the upper bound Pair<? extends W<? extends List<String>>, ? extends W<? extends List<String>>>
         """,
         """
         interface Pair<A, B> {}

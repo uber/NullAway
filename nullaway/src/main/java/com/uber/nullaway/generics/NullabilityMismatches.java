@@ -88,6 +88,8 @@ final class NullabilityMismatches {
    * @param sourcePrintedNode the deepest node of the compared source a printer shows, which is the
    *     node under {@code sourceCaret} or {@code viewCaret} where there is one. It is the wildcard
    *     itself where the node at fault lies below a bound the wildcard leaves implicit
+   * @param targetHiddenBound the compared upper bound hidden by the target caret, or {@code null}
+   *     where the comparison followed only explicit target types
    * @param sourceHiddenBound the upper bound the check compared for the wildcard {@code
    *     sourcePrintedNode} and the steps it took into that bound, where the printer does not show
    *     that bound; {@code null} otherwise
@@ -102,6 +104,7 @@ final class NullabilityMismatches {
       @Nullable Type viewedSource,
       @Nullable TypePath viewCaret,
       Type sourcePrintedNode,
+      @Nullable Type targetHiddenBound,
       @Nullable HiddenBound sourceHiddenBound) {}
 
   /**
@@ -121,14 +124,13 @@ final class NullabilityMismatches {
    * The written type a comparison is followed in, and how far it could be followed.
    *
    * <p>{@code LOCATED}: {@code node} sits at {@code path} and the printer shows it. {@code HIDDEN}:
-   * the comparison went below a bound the printer does not show, and {@code node} is the wildcard
-   * at {@code path} that hides it, which is where a caret goes for everything below. {@code
-   * DECLARED}: the check views {@code node}, the written class at {@code path}, as a supertype, and
-   * the comparison stands at {@code declared} in the supertype that class declares; a view of a
-   * class inside that supertype goes on in that class's own supertype, and a comparison that goes
-   * on below a type variable of the written class goes on from the type argument written for it, as
-   * a {@code LOCATED} track. {@code LOST}: the comparison reached a node the written type does not
-   * hold.
+   * the wildcard at {@code path} hides the upper bound {@code node} that the check compared. The
+   * caret stays on that wildcard for differences anywhere in the bound. {@code DECLARED}: the check
+   * views {@code node}, the written class at {@code path}, as a supertype, and the comparison
+   * stands at {@code declared} in the supertype that class declares; a view of a class inside that
+   * supertype goes on in that class's own supertype, and a comparison that goes on below a type
+   * variable of the written class goes on from the type argument written for it, as a {@code
+   * LOCATED} track. {@code LOST}: the comparison reached a node the written type does not hold.
    *
    * @param declared the node of the declared supertype where the comparison stands, for {@code
    *     DECLARED} only
@@ -588,6 +590,7 @@ final class NullabilityMismatches {
             frame.viewedSource(),
             viewCaret,
             frame.sourceShown(),
+            frame.target().state() == Track.State.HIDDEN ? frame.target().node() : null,
             frame.hiddenBound()));
   }
 
@@ -707,7 +710,7 @@ final class NullabilityMismatches {
       case LOCATED -> {
         if (!isShown(step)) {
           // the caret stays on the wildcard that hides the bound
-          yield new Track(Track.State.HIDDEN, track.node(), track.path(), null);
+          yield new Track(Track.State.HIDDEN, step.child(), track.path(), null);
         }
         Track child = childByPosition(track, step);
         yield child != null ? child : Track.lost(track);

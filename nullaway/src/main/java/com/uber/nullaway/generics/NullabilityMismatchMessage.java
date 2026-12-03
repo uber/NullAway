@@ -1,6 +1,7 @@
 package com.uber.nullaway.generics;
 
 import com.google.common.annotations.VisibleForTesting;
+import com.google.common.base.Joiner;
 import com.google.common.base.Verify;
 import com.google.errorprone.VisitorState;
 import com.google.errorprone.util.ASTHelpers;
@@ -15,11 +16,13 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -54,12 +57,12 @@ import org.jspecify.annotations.Nullable;
  * <p>Each line opens with a key that means the same thing wherever it appears: {@code source} is
  * the source type, {@code source supertype} the supertype of it the check compared, {@code target}
  * the target type, {@code path} where in the type one difference sits, and {@code note} a fact
- * about the source that its printed form does not show. Java constructs are named in the terms of
- * the JLS, as {@code type argument for K of Map}, {@code upper bound of wildcard}, and {@code
- * component type}, and nullness in those of JSpecify. Where there are several differences, each
- * gets a numbered entry with its own {@code path}, {@code source}, and {@code target}, five at
- * most, and {@code and N more differing positions, not listed} counts the rest. The keys of the
- * type lines are padded to one width, so the types of one message start in the same column.
+ * about a type that its printed form does not show. Java constructs are named in the terms of the
+ * JLS, as {@code type argument for K of Map}, {@code upper bound of wildcard}, and {@code component
+ * type}, and nullness in those of JSpecify. Where there are several differences, each gets a
+ * numbered entry with its own {@code path}, {@code source}, and {@code target}, five at most, and
+ * {@code and N more differing positions, not listed} counts the rest. The keys of the type lines
+ * are padded to one width, so the types of one message start in the same column.
  *
  * <h2>The first line</h2>
  *
@@ -101,12 +104,15 @@ import org.jspecify.annotations.Nullable;
  * first column of its run, and where it would run into the number before it, it goes on another row
  * below, still above the carets of the next level.
  *
- * <p>A note explains itself in the entities the message already shows. Where the source wildcard is
- * marked on a printed type, the type the reader wrote or the {@code source supertype} line, the
- * note prints the class the wildcard is a type argument of, names the type parameter the wildcard
- * takes its upper bound from, and substitutes the stated type arguments of the class and its
- * enclosing types into that bound. A written wildcard gets a note only when this bound agrees with
- * the bound the check compared. A type parameter filled by a wildcard keeps its name when the
+ * <p>When a marked {@code ?} in the target hides an upper bound the check compared, its first
+ * listed difference with a printable bound gives that bound.
+ *
+ * <p>A source note explains itself in the entities the message already shows. Where the source
+ * wildcard is marked on a printed type, the type the reader wrote or the {@code source supertype}
+ * line, the note prints the class the wildcard is a type argument of, names the type parameter the
+ * wildcard takes its upper bound from, and substitutes the stated type arguments of the class and
+ * its enclosing types into that bound. A written wildcard gets a note only when this bound agrees
+ * with the bound the check compared. A type parameter filled by a wildcard keeps its name when the
  * comparison created a capture for it. Every other type argument whose printed form contains {@code
  * ?} or {@code <}, such as a wildcard or a parameterized type, is printed as {@code ...}, so the
  * one {@code ?} printed is the wildcard meant and a long type is not repeated.
@@ -235,7 +241,7 @@ final class NullabilityMismatchMessage {
                 viewedSource,
                 carets(listed, mismatch -> printedViewCaret(mismatch, viewedSource)),
                 numbered);
-    if (view != null && view.marksPlaced() == 0) {
+    if (view != null && view.spans().isEmpty()) {
       view = null;
     }
     int labelWidth = view == null ? TYPE_LABEL_WIDTH : SOURCE_SUPERTYPE_LABEL.length();
@@ -252,17 +258,24 @@ final class NullabilityMismatchMessage {
       message.append(view.lines());
       printedView = viewedSource;
     }
-    message.append(
+    MarkedType target =
         markedTypeLines(
-                TARGET_LABEL,
-                labelWidth,
-                targetType,
-                carets(listed, NullabilityMismatches.Mismatch::targetCaret),
-                numbered)
-            .lines());
+            TARGET_LABEL,
+            labelWidth,
+            targetType,
+            carets(listed, NullabilityMismatches.Mismatch::targetCaret),
+            numbered);
+    message.append(target.lines());
+    Map<Integer, String> targetBounds = targetWildcardBounds(target, listed);
     for (int i = 0; i < listed.size(); i++) {
       message.append(
-          mismatchDetail(listed.get(i), numbered ? i + 1 : 0, sourceType, printedView, recorded));
+          mismatchDetail(
+              listed.get(i),
+              numbered ? i + 1 : 0,
+              sourceType,
+              printedView,
+              recorded,
+              targetBounds.get(i)));
     }
     if (mismatches.size() > listed.size()) {
       // a numbered entry stands apart from the next, so the list stays readable, and the count
@@ -385,26 +398,28 @@ final class NullabilityMismatchMessage {
     // marks nest where a marked node holds another, so each open mark waits on a stack for its end
     ArrayDeque<OpenMark> open = new ArrayDeque<>();
     List<MarkSpan> spans = new ArrayList<>();
-    int marks = 0;
     int i = 0;
     while (i < printed.length()) {
       char c = printed.charAt(i);
       if (c == GenericTypePrettyPrintingVisitor.MARK_START) {
         // one node may carry several indices, where two mismatches share its caret
-        List<String> indices = new ArrayList<>();
+        List<Integer> indices = new ArrayList<>();
         i++;
         while (i < printed.length()
             && printed.charAt(i) != GenericTypePrettyPrintingVisitor.MARK_TEXT) {
-          indices.add(Integer.toString(printed.charAt(i) - '0' + 1));
+          indices.add(printed.charAt(i) - '0' + 1);
           i++;
         }
         // the loop's own i++ steps over MARK_TEXT
         open.push(new OpenMark(stripped.length(), indices));
-        marks += indices.size();
       } else if (c == GenericTypePrettyPrintingVisitor.MARK_END) {
         // the printer closes every mark it opens, inside the mark around it
         OpenMark mark = open.pop();
-        spans.add(new MarkSpan(mark.start(), stripped.length(), open.size(), mark.indices()));
+        boolean bareWildcard =
+            stripped.length() == mark.start() + 1 && stripped.charAt(mark.start()) == '?';
+        spans.add(
+            new MarkSpan(
+                mark.start(), stripped.length(), open.size(), mark.indices(), bareWildcard));
       } else {
         stripped.append(c);
       }
@@ -438,7 +453,7 @@ final class NullabilityMismatchMessage {
         numbers = new StringBuilder();
         numberRows.add(numbers);
       }
-      padTo(numbers, span.start()).append(String.join(",", span.indices()));
+      padTo(numbers, span.start()).append(Joiner.on(',').join(span.indices()));
     }
     addDepthRows(rows, carets, numberRows, numbered);
     String prefix = "  " + padTo(new StringBuilder(label + ":"), labelWidth + 1) + " ";
@@ -446,7 +461,7 @@ final class NullabilityMismatchMessage {
     for (StringBuilder row : rows) {
       line += "\n" + " ".repeat(prefix.length()) + row;
     }
-    return new MarkedType(line, marks);
+    return new MarkedType(line, spans);
   }
 
   /**
@@ -468,19 +483,40 @@ final class NullabilityMismatchMessage {
   }
 
   /** A mark whose start the parse has passed and whose end it has not reached yet. */
-  private record OpenMark(int start, List<String> indices) {}
+  private record OpenMark(int start, List<Integer> indices) {}
 
   /**
    * The columns of one marked node in the printed type, from {@code start} to {@code end}, the
    * number of marked nodes around it, and the one-based numbers of the mismatches it marks.
    */
-  private record MarkSpan(int start, int end, int depth, List<String> indices) {}
+  private record MarkSpan(
+      int start, int end, int depth, List<Integer> indices, boolean bareWildcard) {}
+
+  /** The rendered type lines and the marked spans they show. */
+  private record MarkedType(String lines, List<MarkSpan> spans) {}
 
   /**
-   * A printed type and the number of requested positions the printer marked in it, counting a node
-   * that carries several of them once for each.
+   * Maps the first listed mismatch with a printable upper bound at each target wildcard to its
+   * bound.
    */
-  private record MarkedType(String lines, int marksPlaced) {}
+  private Map<Integer, String> targetWildcardBounds(
+      MarkedType target, List<NullabilityMismatches.Mismatch> listed) {
+    Map<Integer, String> bounds = new HashMap<>();
+    for (MarkSpan span : target.spans()) {
+      for (int number : span.indices()) {
+        int index = number - 1;
+        Type bound = listed.get(index).targetHiddenBound();
+        if (bound != null && span.bareWildcard()) {
+          String printed = printedCapturedBound(bound, null, null);
+          if (printed != null) {
+            bounds.put(index, printed);
+            break;
+          }
+        }
+      }
+    }
+    return bounds;
+  }
 
   /** Pads {@code line} with spaces up to {@code column}, so the next run starts there. */
   private static StringBuilder padTo(StringBuilder line, int column) {
@@ -510,7 +546,7 @@ final class NullabilityMismatchMessage {
   /**
    * Returns the lines that describe one mismatch below the two types: for a numbered entry its
    * position and the pair the first line names only for the first entry, and for any mismatch the
-   * note about the source wildcard where there is one.
+   * applicable wildcard bound notes.
    *
    * @param sourceType the source type the {@code source} line prints
    * @param printedView the view of the source the {@code source supertype} line prints, or {@code
@@ -521,7 +557,8 @@ final class NullabilityMismatchMessage {
       int number,
       Type sourceType,
       @Nullable Type printedView,
-      NullabilityMismatches recorded) {
+      NullabilityMismatches recorded,
+      @Nullable String targetBound) {
     String header = number == 0 ? "  " : "  " + number + ". ";
     String body = " ".repeat(header.length());
     StringBuilder detail = new StringBuilder();
@@ -539,6 +576,13 @@ final class NullabilityMismatchMessage {
     String note = boundOriginNote(mismatch, sourceType, printedView, recorded);
     if (note != null) {
       detail.append("\n").append(body).append("note: ").append(note);
+    }
+    if (targetBound != null) {
+      detail
+          .append("\n")
+          .append(body)
+          .append("note: for the marked ? in the target, NullAway uses the upper bound ")
+          .append(targetBound);
     }
     return detail.toString();
   }

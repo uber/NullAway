@@ -127,15 +127,18 @@ abstract class MismatchMessageTestBase extends NullAwayTestsBase {
   /** A {@code note:} line, without its indentation. */
   private static final Pattern NOTE = Pattern.compile("(?m)^\\s*note: (.*)$");
 
-  /** The citation every note about a wildcard's upper bound ends its bound with. */
+  private static final String TARGET_BOUND =
+      "for the marked ? in the target, NullAway uses the upper bound ";
+
+  /** The citation every source wildcard bound note ends its bound with. */
   private static final String CITATION = " (JLS 5.1.10)";
 
   /**
    * Returns why {@code message} breaks the invariants below, or an empty list where it holds them:
-   * every {@code note:} line states the upper bound of the source wildcard and cites JLS 5.1.10,
-   * and the bound it states contains no captured type. Where the message has one note and the check
-   * compared the source's wildcard bound itself, the last step of the first line's path, the bound
-   * the note states must have the top-level nullness the first line gives the source.
+   * wildcard notes give bounds without captured types, and source notes cite JLS 5.1.10. Where the
+   * message has one source note and the check compared the source's wildcard bound itself, the last
+   * step of the first line's path, the bound the note states must have the top-level nullness the
+   * first line gives the source.
    *
    * @param message the text of one diagnostic, without the {@code [NullAway]} prefix and the link
    *     line
@@ -146,8 +149,15 @@ abstract class MismatchMessageTestBase extends NullAwayTestsBase {
     int noteCount = 0;
     String lastBound = null;
     while (notes.find()) {
-      noteCount++;
       String note = notes.group(1);
+      if (note.startsWith(TARGET_BOUND)) {
+        if (note.substring(TARGET_BOUND.length()).contains("capture of")) {
+          violations.add(
+              "the target wildcard bound must not contain a captured type, got:\n" + message);
+        }
+        continue;
+      }
+      noteCount++;
       int citation = note.indexOf(CITATION);
       String bound = citation < 0 ? null : statedBound(note.substring(0, citation));
       if (bound == null) {

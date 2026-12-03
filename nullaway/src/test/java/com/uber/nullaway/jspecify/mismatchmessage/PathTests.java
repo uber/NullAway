@@ -355,6 +355,7 @@ public class PathTests extends MismatchMessageTestBase {
                                                 ^^^^^^
             target: List<? super List<?>>
                                       ^
+            note: for the marked ? in the target, NullAway uses the upper bound @Nullable Object
         """,
         """
         static void take(List<? super List<?>> l) {}
