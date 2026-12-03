@@ -93,6 +93,7 @@ final class NullabilityMismatches {
    * @param sourceHiddenBound the upper bound the check compared for the wildcard {@code
    *     sourcePrintedNode} and the steps it took into that bound, where the printer does not show
    *     that bound; {@code null} otherwise
+   * @param lowerBound the outermost lower-bound comparison containing this difference, if any
    */
   record Mismatch(
       Relation relation,
@@ -105,7 +106,14 @@ final class NullabilityMismatches {
       @Nullable TypePath viewCaret,
       Type sourcePrintedNode,
       @Nullable Type targetHiddenBound,
-      @Nullable HiddenBound sourceHiddenBound) {}
+      @Nullable HiddenBound sourceHiddenBound,
+      @Nullable LowerBoundComparison lowerBound) {}
+
+  /**
+   * The input types compared for {@code ? super}: values of the target lower bound must fit the
+   * source lower bound, or the source type argument itself when it is concrete.
+   */
+  record LowerBoundComparison(Type targetInput, Type sourceInput) {}
 
   /**
    * The upper bound the check compared below a wildcard whose bound the printer does not show, and
@@ -176,6 +184,7 @@ final class NullabilityMismatches {
    *     step moves {@code sourceShown}
    * @param sourceFormal the type parameter of the class the check compared that the source's last
    *     step reached, where that step went into a type argument; {@code null} after any other step
+   * @param lowerBound the first lower-bound comparison on this path, in the written orientation
    * @param swapped whether the visitor's left side is the source, as inside the lower bound of a
    *     {@code ? super} wildcard, where the check asks whether that bound is a subtype of the
    *     source
@@ -189,6 +198,7 @@ final class NullabilityMismatches {
       Type sourceShown,
       @Nullable HiddenBound hiddenBound,
       Type.@Nullable TypeVar sourceFormal,
+      @Nullable LowerBoundComparison lowerBound,
       boolean swapped) {}
 
   /** A rejection or a group of comparisons that leads to at least one rejection. */
@@ -368,6 +378,7 @@ final class NullabilityMismatches {
             sourceType,
             null,
             null,
+            null,
             false);
   }
 
@@ -452,6 +463,7 @@ final class NullabilityMismatches {
             frame.sourceShown(),
             frame.hiddenBound(),
             frame.sourceFormal(),
+            frame.lowerBound(),
             frame.swapped());
   }
 
@@ -551,13 +563,23 @@ final class NullabilityMismatches {
    */
   Scope enterLowerBounds(
       Type lhsWildcard, Type lhsBound, @Nullable Type rhsWildcard, Type rhsBound) {
-    return enter(
-        new ComparisonStep(TypePath.Step.Kind.WILDCARD_LOWER_BOUND, -1, lhsWildcard, lhsBound),
+    ComparisonStep lhs =
+        new ComparisonStep(TypePath.Step.Kind.WILDCARD_LOWER_BOUND, -1, lhsWildcard, lhsBound);
+    ComparisonStep rhs =
         rhsWildcard == null
             ? null
             : new ComparisonStep(
-                TypePath.Step.Kind.WILDCARD_LOWER_BOUND, -1, rhsWildcard, rhsBound),
-        true);
+                TypePath.Step.Kind.WILDCARD_LOWER_BOUND, -1, rhsWildcard, rhsBound);
+    return begin(
+        new Scope(
+            recorder -> {
+              LowerBoundComparison outer = recorder.frame.lowerBound();
+              recorder.followComparisonStep(
+                  lhs,
+                  rhs,
+                  !recorder.frame.swapped(),
+                  outer != null ? outer : new LowerBoundComparison(lhsBound, rhsBound));
+            }));
   }
 
   /**
@@ -591,7 +613,8 @@ final class NullabilityMismatches {
             viewCaret,
             frame.sourceShown(),
             frame.target().state() == Track.State.HIDDEN ? frame.target().node() : null,
-            frame.hiddenBound()));
+            frame.hiddenBound(),
+            frame.lowerBound()));
   }
 
   /** Extends a caret path, sharing the resulting position across tracks that reach it. */
@@ -617,17 +640,19 @@ final class NullabilityMismatches {
    * null} step leaves that side where it is.
    */
   private Scope enter(@Nullable ComparisonStep lhs, @Nullable ComparisonStep rhs) {
-    return enter(lhs, rhs, false);
+    return begin(
+        new Scope(
+            recorder ->
+                recorder.followComparisonStep(
+                    lhs, rhs, recorder.frame.swapped(), recorder.frame.lowerBound())));
   }
 
-  /** Records a descent that may reverse the comparison, as when entering a lower bound. */
-  private Scope enter(@Nullable ComparisonStep lhs, @Nullable ComparisonStep rhs, boolean swap) {
-    return begin(new Scope(recorder -> recorder.followComparisonStep(lhs, rhs, swap)));
-  }
-
-  /** Projects the visitor's steps into the written types. */
+  /** Projects the visitor's steps into the written types in their enclosing lower-bound context. */
   private void followComparisonStep(
-      @Nullable ComparisonStep lhs, @Nullable ComparisonStep rhs, boolean swap) {
+      @Nullable ComparisonStep lhs,
+      @Nullable ComparisonStep rhs,
+      boolean swapped,
+      @Nullable LowerBoundComparison lowerBound) {
     Frame saved = frame;
     ComparisonStep targetStep = saved.swapped() ? rhs : lhs;
     ComparisonStep sourceStep = saved.swapped() ? lhs : rhs;
@@ -671,7 +696,8 @@ final class NullabilityMismatches {
             sourceShown,
             hiddenBound,
             sourceFormal,
-            saved.swapped() ^ swap);
+            lowerBound,
+            swapped);
   }
 
   /** Names {@code step} for the {@code path} line, in the class the comparison stepped from. */

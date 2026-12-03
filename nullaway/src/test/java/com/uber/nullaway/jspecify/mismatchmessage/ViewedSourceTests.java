@@ -261,6 +261,7 @@ public class ViewedSourceTests extends MismatchMessageTestBase {
                                  ^^^^^^^^^^^^^^^^
                 target: Base<List<? super Box<String>>>
                                               ^^^^^^
+                reason: the target's ? super bound allows Box<String> as input here. The source only guarantees it can accept Box<@Nullable String>.
             """,
             "WRITTEN",
             """

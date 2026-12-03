@@ -41,6 +41,40 @@ public class SharedComparisonTests extends MismatchMessageTestBase {
   }
 
   @Test
+  public void aSharedLowerBoundExplainsEachTargetPosition() {
+    assertMessage(
+        """
+        incompatible nullability in type argument for T of Box -> upper bound of wildcard -> type argument for A of Pair -> type argument for E of List -> lower bound of wildcard and 1 other differing position: source has String where target requires a supertype of @Nullable String
+            source: Box<Pair<List<? super String>, List<? super String>>>
+                                          ^^^^^^                ^^^^^^
+                                          1                     2
+            target: Box<? extends Pair<List<? super @Nullable String>, List<? super @Nullable String>>>
+                                                    ^^^^^^^^^^^^^^^^                ^^^^^^^^^^^^^^^^
+                                                    1                               2
+         \s
+            1. path: type argument for T of Box -> upper bound of wildcard -> type argument for A of Pair -> type argument for E of List -> lower bound of wildcard
+               source: String
+               target: a supertype of @Nullable String
+               reason: the target's ? super bound allows @Nullable String as input here. The source only guarantees it can accept String.
+         \s
+            2. path: type argument for T of Box -> upper bound of wildcard -> type argument for B of Pair -> type argument for E of List -> lower bound of wildcard
+               source: String
+               target: a supertype of @Nullable String
+               reason: the target's ? super bound allows @Nullable String as input here. The source only guarantees it can accept String.
+        """,
+        """
+        interface Pair<A, B> {}
+        interface Box<T> {}
+        static <X> Box<Pair<X, X>> expand(X x) { throw new RuntimeException(); }
+        static <X> void take(Box<? extends Pair<X, X>> b) {}
+        void test(List<? super String> l) {
+          // BUG: Diagnostic matches: MESSAGE
+          Test.<List<? super @Nullable String>>take(Test.<List<? super String>>expand(l));
+        }
+        """);
+  }
+
+  @Test
   public void rebuiltTypesWithDifferentNullnessDoNotShareAComparison() {
     assertMessage(
         """

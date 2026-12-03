@@ -19,6 +19,7 @@ public class LowerBoundAndRawSourceTests extends MismatchMessageTestBase {
                                  ^^^^^^
             target: List<? super @Nullable String>
                                  ^^^^^^^^^^^^^^^^
+            reason: the target's ? super bound allows @Nullable String as input here. The source only guarantees it can accept String.
         """,
         """
         static void takeNonNullLower(List<? super String> l) {}
@@ -42,6 +43,7 @@ public class LowerBoundAndRawSourceTests extends MismatchMessageTestBase {
                                 ^^^^^^
             target: Base<? super @Nullable String>
                                  ^^^^^^^^^^^^^^^^
+            reason: the target's ? super bound allows @Nullable String as input here. The source only guarantees it can accept String.
         """,
         """
         static class Base<T extends @Nullable Object> {}
@@ -69,16 +71,49 @@ public class LowerBoundAndRawSourceTests extends MismatchMessageTestBase {
             1. path: type argument for K of Map -> lower bound of wildcard
                source: String
                target: a supertype of @Nullable String
+               reason: the target's ? super bound allows @Nullable String as input here. The source only guarantees it can accept String.
          \s
             2. path: type argument for V of Map -> lower bound of wildcard
                source: String
                target: a supertype of @Nullable String
+               reason: the target's ? super bound allows @Nullable String as input here. The source only guarantees it can accept String.
         """,
         """
         static void takeLower(Map<? super @Nullable String, ? super @Nullable String> m) {}
         void numberedLower(Map<? super String, ? super String> m) {
           // BUG: Diagnostic matches: MESSAGE
           takeLower(m);
+        }
+        """);
+  }
+
+  @Test
+  public void twoDifferencesInsideOneLowerBoundShareAnExplanation() {
+    assertMessage(
+        """
+        incompatible nullability in type argument for E of List -> lower bound of wildcard -> type argument for A of Box and 1 other differing position: source has @Nullable String where target requires String
+            source: List<? super Box<@Nullable String, @Nullable Integer>>
+                                     ^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^
+                                     1                 2
+            target: List<? super Box<String, Integer>>
+                                     ^^^^^^  ^^^^^^^
+                                     1       2
+         \s
+            1. path: type argument for E of List -> lower bound of wildcard -> type argument for A of Box
+               source: @Nullable String
+               target: String
+               reason: the target's ? super bound allows Box<String, Integer> as input here. The source only guarantees it can accept Box<@Nullable String, @Nullable Integer>.
+         \s
+            2. path: type argument for E of List -> lower bound of wildcard -> type argument for B of Box
+               source: @Nullable Integer
+               target: Integer
+        """,
+        """
+        interface Box<A extends @Nullable Object, B extends @Nullable Object> {}
+        void take(List<? super Box<String, Integer>> target) {}
+        void test(List<? super Box<@Nullable String, @Nullable Integer>> source) {
+          // BUG: Diagnostic matches: MESSAGE
+          take(source);
         }
         """);
   }
@@ -115,6 +150,7 @@ public class LowerBoundAndRawSourceTests extends MismatchMessageTestBase {
                                                               ^^^^^^
                 target: List<? super Rev<@Nullable String, Integer>>
                                          ^^^^^^^^^^^^^^^^
+                reason: the target's ? super bound allows Rev<@Nullable String, Integer> as input here. The source only guarantees it can accept Pair<Integer, String>.
             """,
             "WILDCARD_ONLY_IN_SOURCE",
             """
@@ -123,6 +159,7 @@ public class LowerBoundAndRawSourceTests extends MismatchMessageTestBase {
                                                               ^^^^^^
                 target: List<? super Box<@Nullable String>>
                                          ^^^^^^^^^^^^^^^^
+                reason: the target's ? super bound allows Box<@Nullable String> as input here. The source only guarantees it can accept Box<? extends Object>.
             """,
             "TWO_LOWER_BOUNDS",
             """
@@ -131,6 +168,7 @@ public class LowerBoundAndRawSourceTests extends MismatchMessageTestBase {
                                                   ^^^^^^^^^^^^^^^^
                 target: List<? super List<? super String>>
                                                   ^^^^^^
+                reason: the target's ? super bound allows List<? super String> as input here. The source only guarantees it can accept List<? super @Nullable String>.
             """,
             "TWO_LOWER_BOUNDS_THEN_A_TYPE_ARGUMENT",
             """
@@ -139,6 +177,7 @@ public class LowerBoundAndRawSourceTests extends MismatchMessageTestBase {
                                                       ^^^^^^^^^^^^^^^^
                 target: List<? super List<? super Box<String>>>
                                                       ^^^^^^
+                reason: the target's ? super bound allows List<? super Box<String>> as input here. The source only guarantees it can accept List<? super Box<@Nullable String>>.
             """),
         """
         static class Pair<A extends @Nullable Object, B extends @Nullable Object> {}

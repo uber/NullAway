@@ -56,13 +56,14 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>Each line opens with a key that means the same thing wherever it appears: {@code source} is
  * the source type, {@code source supertype} the supertype of it the check compared, {@code target}
- * the target type, {@code path} where in the type one difference sits, and {@code note} a fact
- * about a type that its printed form does not show. Java constructs are named in the terms of the
- * JLS, as {@code type argument for K of Map}, {@code upper bound of wildcard}, and {@code component
- * type}, and nullness in those of JSpecify. Where there are several differences, each gets a
- * numbered entry with its own {@code path}, {@code source}, and {@code target}, five at most, and
- * {@code and N more differing positions, not listed} counts the rest. The keys of the type lines
- * are padded to one width, so the types of one message start in the same column.
+ * the target type, {@code path} where in the type one difference sits, {@code reason} why a lower
+ * bound requires the source to accept a particular input type, and {@code note} a fact about a type
+ * that its printed form does not show. Java constructs are named in the terms of the JLS, as {@code
+ * type argument for K of Map}, {@code upper bound of wildcard}, and {@code component type}, and
+ * nullness in those of JSpecify. Where there are several differences, each gets a numbered entry
+ * with its own {@code path}, {@code source}, and {@code target}, five at most, and {@code and N
+ * more differing positions, not listed} counts the rest. The keys of the type lines are padded to
+ * one width, so the types of one message start in the same column.
  *
  * <h2>The first line</h2>
  *
@@ -77,7 +78,9 @@ import org.jspecify.annotations.Nullable;
  * into a {@code ? super} bound reverses the direction of subtyping. Where the check requires the
  * source node to be a supertype of the target node, the target side reads {@code a supertype of}
  * the target node. An invariant comparison still requires equal nullness, and a second lower-bound
- * descent restores the original subtype direction.
+ * descent restores the original subtype direction. The first listed difference under each outer
+ * {@code ? super} comparison gives the input types it compares, even when the difference itself
+ * lies inside an invariant type argument.
  *
  * <h2>The caret</h2>
  *
@@ -267,6 +270,8 @@ final class NullabilityMismatchMessage {
             numbered);
     message.append(target.lines());
     Map<Integer, String> targetBounds = targetWildcardBounds(target, listed);
+    Set<NullabilityMismatches.LowerBoundComparison> explainedLowerBounds =
+        Collections.newSetFromMap(new IdentityHashMap<>());
     for (int i = 0; i < listed.size(); i++) {
       message.append(
           mismatchDetail(
@@ -275,7 +280,8 @@ final class NullabilityMismatchMessage {
               sourceType,
               printedView,
               recorded,
-              targetBounds.get(i)));
+              targetBounds.get(i),
+              explainedLowerBounds));
     }
     if (mismatches.size() > listed.size()) {
       // a numbered entry stands apart from the next, so the list stays readable, and the count
@@ -546,7 +552,7 @@ final class NullabilityMismatchMessage {
   /**
    * Returns the lines that describe one mismatch below the two types: for a numbered entry its
    * position and the pair the first line names only for the first entry, and for any mismatch the
-   * applicable wildcard bound notes.
+   * applicable wildcard notes and lower-bound explanation.
    *
    * @param sourceType the source type the {@code source} line prints
    * @param printedView the view of the source the {@code source supertype} line prints, or {@code
@@ -558,7 +564,8 @@ final class NullabilityMismatchMessage {
       Type sourceType,
       @Nullable Type printedView,
       NullabilityMismatches recorded,
-      @Nullable String targetBound) {
+      @Nullable String targetBound,
+      Set<NullabilityMismatches.LowerBoundComparison> explainedLowerBounds) {
     String header = number == 0 ? "  " : "  " + number + ". ";
     String body = " ".repeat(header.length());
     StringBuilder detail = new StringBuilder();
@@ -583,6 +590,17 @@ final class NullabilityMismatchMessage {
           .append(body)
           .append("note: for the marked ? in the target, NullAway uses the upper bound ")
           .append(targetBound);
+    }
+    var lowerBound = mismatch.lowerBound();
+    if (lowerBound != null && explainedLowerBounds.add(lowerBound)) {
+      detail
+          .append("\n")
+          .append(body)
+          .append("reason: the target's ? super bound allows ")
+          .append(GenericsChecks.prettyTypeForError(lowerBound.targetInput(), state))
+          .append(" as input here. The source only guarantees it can accept ")
+          .append(GenericsChecks.prettyTypeForError(lowerBound.sourceInput(), state))
+          .append('.');
     }
     return detail.toString();
   }

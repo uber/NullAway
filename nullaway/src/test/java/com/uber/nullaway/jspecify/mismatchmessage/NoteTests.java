@@ -59,6 +59,7 @@ public class NoteTests extends MismatchMessageTestBase {
                                                 ^^^^^^
             target: List<? super List<? super String>>
                                       ^^^^^^^^^^^^^^
+            reason: the target's ? super bound allows List<? super String> as input here. The source only guarantees it can accept List<? extends Object>.
         """,
         """
         void take(List<? super List<? super String>> target) {}
@@ -1562,6 +1563,7 @@ public class NoteTests extends MismatchMessageTestBase {
                     target: Low<? extends List<? super @Nullable String>>
                                                        ^^^^^^^^^^^^^^^^
                     note: the unbounded wildcard ? in Low<?> has the upper bound of type parameter T of Low, which is List<? super String> (JLS 5.1.10)
+                    reason: the target's ? super bound allows @Nullable String as input here. The source only guarantees it can accept String.
                 """),
             Map.entry(
                 "BOUND_HOLDS_AN_INNER_CLASS",

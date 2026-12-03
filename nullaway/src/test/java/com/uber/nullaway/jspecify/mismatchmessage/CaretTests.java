@@ -590,6 +590,7 @@ public class CaretTests extends MismatchMessageTestBase {
                              ^^^^^^^^^^^^^^^
                 target: List<? super @Nullable C1>
                                      ^^^^^^^^^^^^
+                reason: the target's ? super bound allows @Nullable C1 as input here. The source only guarantees it can accept I1 & I2<String>.
             """,
             "INTERSECTION_BELOW_ANOTHER_TYPE_ARGUMENT",
             """
@@ -598,6 +599,7 @@ public class CaretTests extends MismatchMessageTestBase {
                                     ^^^^^^^^^^^^^^^
                 target: Map<String, ? super @Nullable C1>
                                             ^^^^^^^^^^^^
+                reason: the target's ? super bound allows @Nullable C1 as input here. The source only guarantees it can accept I1 & I2<String>.
             """),
         """
         interface I1 {}
