@@ -43,8 +43,8 @@ ext.sourceLicenseMaterials = [
 ]
 ext.codeLicenseMaterials = [':nullaway': ['errorProne', 'nima'], ':jmh': ['pig']]
 
-// Collect from resolved artifacts, with explicit exceptions rather than a
-// frozen runtime dependency catalog.
+// Reuse Apache JMeter's gathering/rendering components. Collect from resolved
+// artifacts, with explicit exceptions rather than a frozen runtime dependency catalog.
 ext.registerLicenseBundle = { Project owner, String kind, runtime, Closure materials ->
     def binary = kind == 'Binary'
     def gatherName = "gather${kind}Licenses"
@@ -111,8 +111,8 @@ ext.registerLicenseBundle = { Project owner, String kind, runtime, Closure mater
         def projectLicense = rootProject.file('LICENSE-project.txt')
         mainLicenseFile.set(projectLicense.isFile() ? projectLicense : rootProject.file('LICENSE.txt'))
         metadata.from(gather)
-        // Missing license metadata fails collection; compatibility classifications
-        // remain subject to release review rather than automatic approval.
+        // As in Apache JMeter, identification/collection fails closed, while policy
+        // classifications are reported for release review, not silently approved.
         failOnIncompatibleLicense.set(false)
         outputFile.set(owner.layout.buildDirectory.file("licenses/${kind.toLowerCase()}-rendered/LICENSE.txt"))
     }
