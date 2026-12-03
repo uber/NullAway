@@ -162,5 +162,9 @@ and the [ASF contributor agreements](https://www.apache.org/licenses/contributor
 
 ## License
 
-NullAway is licensed under the Apache License, Version 2.0. See [LICENSE.txt](LICENSE.txt),
-[NOTICE](NOTICE), and the [third-party inventory](THIRD_PARTY.md) for component-specific terms and attribution.
+NullAway is licensed under the Apache License, Version 2.0. [LICENSE.txt](LICENSE.txt)
+and [NOTICE](NOTICE) describe the project; incorporated third-party material keeps
+its own terms. See [source provenance and open release-review items](THIRD_PARTY.md).
+Source distributions and module artifacts have separately generated legal files;
+each binary's `META-INF/` legal tree records its applicable components, rather
+than a repository-wide dependency catalog. See [RELEASING.md](RELEASING.md).

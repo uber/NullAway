@@ -15,93 +15,55 @@
  * limitations under the License.
  */
 
-// Include legal material in binary, source, Javadoc, and Shadow JARs alike.
-// This is an aggregate inventory: individual component terms apply only to
-// artifacts containing that component, as explained in THIRD_PARTY.md.
-// Vanniktech's JavadocJar extends Zip rather than Gradle's Jar.
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
+
+def codeMaterials = { Collection paths ->
+    paths.collectMany { rootProject.codeLicenseMaterials[it] ?: [] }.unique()
+}
+rootProject.registerLicenseBundle(project, 'Project', null, {
+    codeMaterials([project.path])
+})
+
+// Vanniktech's JavadocJar extends Zip rather than Gradle's Jar. Thin, source,
+// and Javadoc JARs carry only licensing for this module's own code, not every
+// runtime dependency or the documentation assets in the source distribution.
 tasks.withType(Zip).matching {
-    it instanceof Jar || it.name == 'plainJavadocJar'
-}.configureEach {
-    from(rootProject.file('LICENSE.txt')) {
+    (it instanceof Jar || it.name == 'plainJavadocJar') && it.name != 'jmhJar'
+}.configureEach { archive ->
+    def kind = archive.name == 'shadowJar' ? 'binary' : 'project'
+    from(tasks.named("${kind}LicenseDir")) {
         into 'META-INF'
-        duplicatesStrategy = DuplicatesStrategy.EXCLUDE
-    }
-    from(rootProject.file('NOTICE')) {
-        into 'META-INF'
-        duplicatesStrategy = DuplicatesStrategy.EXCLUDE
-    }
-    from(rootProject.file('THIRD_PARTY.md')) {
-        into 'META-INF'
-        duplicatesStrategy = DuplicatesStrategy.EXCLUDE
-    }
-    from(rootProject.file('licenses')) {
-        into 'META-INF/licenses'
         duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     }
     filesMatching([
-        'META-INF/LICENSE.txt',
-        'META-INF/NOTICE',
+        'META-INF/LICENSE*',
+        'META-INF/NOTICE*',
+        'META-INF/licenses/**',
         'META-INF/THIRD_PARTY.md',
-        'META-INF/licenses/**'
+        'META-INF/dependency-licenses/**'
     ]) { details ->
-        // Fat JARs can include our own project JARs as well as upstream ones.
-        // Keep one canonical project copy; originals remain per dependency.
-        def projectFile = rootProject.file(details.path.substring('META-INF/'.length()))
-        if (projectFile.isFile() && !Arrays.equals(details.file.bytes, projectFile.bytes)) {
+        // Dependencies can have root legal files with the same names. The
+        // gatherer retains originals in component-specific generated paths.
+        def expected = layout.buildDirectory.file("licenses/${kind}/${details.path.substring('META-INF/'.length())}").get().asFile
+        if (!expected.isFile() || !Arrays.equals(details.file.bytes, expected.bytes)) {
             details.exclude()
         }
         details.duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     }
 }
 
-def preserveDependencyLicenses = { String archiveTaskName, String runtimeName ->
-    def runtime = configurations.named(runtimeName)
-    def benchmark = archiveTaskName == 'jmhJar'
-    def licenseDirectory = layout.buildDirectory.dir(benchmark ? 'jmh-dependency-licenses' : 'dependency-licenses')
-    def collectLicenses = tasks.register(benchmark ? 'collectJmhDependencyLicenses' : 'collectDependencyLicenses') {
-        group = LifecycleBasePlugin.VERIFICATION_GROUP
-        description = 'Preserves original legal resources from each resolved fat-JAR dependency.'
-        inputs.files(runtime)
-        outputs.dir(licenseDirectory)
-        doLast {
-            def destination = licenseDirectory.get().asFile
-            delete(destination)
-            destination.mkdirs()
-            def artifacts = runtime.get().resolvedConfiguration.resolvedArtifacts.sort {
-                it.moduleVersion.id.toString() + ':' + it.file.name
+def configureBinaryLicensing = { String kind, String configurationName ->
+    def runtime = configurations.named(configurationName)
+    rootProject.registerLicenseBundle(project, kind, runtime, {
+        def projectPaths = [project.path]
+        runtime.get().incoming.resolutionResult.allComponents.each { component ->
+            if (component.id instanceof ProjectComponentIdentifier) {
+                projectPaths.add(component.id.projectPath)
             }
-            def inventory = []
-            artifacts.each { artifact ->
-                def id = artifact.moduleVersion.id
-                def component = "${id.group}/${artifact.file.name}"
-                inventory.add("${id} -> ${component}")
-                if (artifact.file.name.endsWith('.jar')) {
-                    // Do not merge or overwrite different dependencies' identically
-                    // named NOTICE/LICENSE files. Retain their original paths/bytes.
-                    copy {
-                        from(zipTree(artifact.file)) {
-                            include { details ->
-                                details.file.name ==~ /(?i)(licen[cs]e|notice|copying|copyright)([._-].*)?/
-                            }
-                        }
-                        into(new File(destination, component))
-                        includeEmptyDirs = false
-                    }
-                }
-            }
-            new File(destination, 'DEPENDENCIES.txt').setText(
-                    'Resolved dependencies included in this fat JAR; review their component licenses.\n' +
-                    inventory.join('\n') + '\n', 'UTF-8')
         }
-    }
-    tasks.named(archiveTaskName) {
-        from(collectLicenses) { into 'META-INF/dependency-licenses' }
-    }
+        codeMaterials(projectPaths)
+    })
 }
-
 plugins.withId('com.gradleup.shadow') {
-    preserveDependencyLicenses('shadowJar', 'runtimeClasspath')
-}
-plugins.withId('me.champeau.jmh') {
-    preserveDependencyLicenses('jmhJar', 'jmhRuntimeClasspath')
+    configureBinaryLicensing('Binary', 'runtimeClasspath')
 }

@@ -30,8 +30,7 @@ import zipfile
 
 
 SPEC = importlib.util.spec_from_file_location(
-    "check_jar_licenses", Path(__file__).with_name("check_jar_licenses.py")
-)
+    "check_jar_licenses", Path(__file__).with_name("check_jar_licenses.py"))
 assert SPEC is not None and SPEC.loader is not None
 checker = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(checker)
@@ -41,330 +40,250 @@ class JarTestCase(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="test-jar-licenses-")
         self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
-        # Independent fixtures: do not generate expected bytes using the checker.
-        self.resources = {
-            "META-INF/LICENSE.txt": b"Project license\r\n",
-            "META-INF/NOTICE": b"Project notice\n",
-            "META-INF/THIRD_PARTY.md": b"# Third-party inventory\n",
-            "META-INF/licenses/Upstream.txt": b"Original upstream license\n",
-            "META-INF/licenses/nested/.notice": b"Original bytes\x00\xff\r\n",
+        self.root = Path(temporary.name).resolve()
+        # Deliberately independent of the checker's resource loader and repository.
+        self.project = {"LICENSE.txt": b"Apache project license\r\n", "NOTICE": b"Project notice\n"}
+        self.binary = {
+            "LICENSE.txt": b"Apache binary license\nIncludes example:runtime:1 under MIT\n",
+            "NOTICE": b"Binary notice\n",
+            "licenses/example/runtime-1/LICENSE": b"Upstream MIT\r\n",
+            "licenses/example/runtime-1/NOTICE": b"Upstream notice\x00\xff",
         }
-        for name, data in self.resources.items():
-            self.write(name.removeprefix("META-INF/"), data)
+        self.tree("module")
 
     def write(self, name, data):
-        """Write a fixture beneath the temporary root, never the real repository."""
+        """Write fixtures only beneath the temporary root."""
         path = self.root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
         return path
 
-    def make_jar(self, name: str | Path = "module/build/libs/library.jar", entries=None):
-        """Build a small ZIP, optionally retaining deliberately duplicate entries."""
+    def tree(self, module, kind="project", resources=None):
+        """Create an independent fake renderer output tree."""
+        resources = self.project if resources is None else resources
+        directory = self.root / module / "build/licenses" / kind
+        directory.mkdir(parents=True, exist_ok=True)
+        for name, data in resources.items():
+            self.write(directory / name, data)
+        return directory
+
+    def jar(self, name="module/build/libs/library.jar", resources=None, extra=()):
+        """Create fake ZIPs, including deliberate duplicate records when requested."""
+        resources = self.project if resources is None else resources
+        entries = [(f"META-INF/{name}", data) for name, data in resources.items()] + list(extra)
         path = self.root / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        if entries is None:
-            entries = self.resources.items()
         with warnings.catch_warnings():
             warnings.filterwarnings("ignore", message="Duplicate name:", category=UserWarning)
             with zipfile.ZipFile(path, "w") as archive:
-                for resource, data in entries:
-                    archive.writestr(resource, data)
+                for entry, data in entries:
+                    archive.writestr(entry, data)
         return path
 
     def run_main(self, *arguments):
-        """Run the CLI entry point with fixture legal texts and captured messages."""
+        """Capture CLI diagnostics with a mocked repository root."""
         stdout, stderr = io.StringIO(), io.StringIO()
         with mock.patch.object(checker, "ROOT", self.root):
             with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
                 status = checker.main(list(arguments))
         return status, stdout.getvalue(), stderr.getvalue()
 
-    def shadow_fixture(self, module="jar-infer/jar-infer-cli", archive="cli-1.jar", resources=True,
-                       output_directory="dependency-licenses"):
-        """Create a one-dependency task output and its independently packaged ZIP."""
-        output = {
-            "DEPENDENCIES.txt": (
-                b"Resolved dependencies included by Shadow; review their component licenses.\n"
-                b"example:upstream:1 -> example/upstream-1.jar\n"
-            ),
-        }
-        if resources:
-            output.update({
-                "example/upstream-1.jar/META-INF/LICENSE": b"Dependency license\r\n",
-                "example/upstream-1.jar/NOTICE": b"Dependency notice\n",
-                "example/upstream-1.jar/nested/COPYING.weird": b"Verbatim\x00\xff",
-            })
-        for name, data in output.items():
-            self.write(f"{module}/build/{output_directory}/{name}", data)
-        entries = dict(self.resources)
-        entries.update({f"META-INF/dependency-licenses/{name}": data
-                        for name, data in output.items()})
-        jar = self.make_jar(f"{module}/build/libs/{archive}", entries.items())
-        return jar, entries
 
-
-class ProjectResourceTests(JarTestCase):
-    def test_matching_project_and_nested_license_bytes_pass_read_only(self):
-        jar = self.make_jar()
+class LegalTreeTests(JarTestCase):
+    def test_matching_generated_bytes_pass_without_changing_archive(self):
+        self.tree("module", resources=self.binary)
+        jar = self.jar(resources=self.binary)
         before = jar.read_bytes(), jar.stat().st_mtime_ns
         self.assertEqual([], checker.check_jar(self.root, jar))
         self.assertEqual(before, (jar.read_bytes(), jar.stat().st_mtime_ns))
 
-    def test_every_missing_legal_resource_is_reported(self):
-        for missing in self.resources:
-            with self.subTest(resource=missing):
-                entries = [(name, data) for name, data in self.resources.items() if name != missing]
-                errors = checker.check_jar(self.root, self.make_jar(entries=entries))
-                self.assertEqual(1, len(errors))
-                self.assertIn(f"missing {missing}", errors[0])
-
-    def test_every_wrong_legal_resource_is_reported(self):
-        for wrong in self.resources:
-            with self.subTest(resource=wrong):
-                entries = dict(self.resources)
-                entries[wrong] += b"changed"
-                errors = checker.check_jar(self.root, self.make_jar(entries=entries.items()))
-                self.assertEqual(1, len(errors))
-                self.assertIn(wrong, errors[0])
-                self.assertIn("bytes differ", errors[0])
-
-    def test_identical_and_conflicting_duplicate_legal_entries_are_rejected(self):
-        for name, data in self.resources.items():
-            for duplicate in (data, b"dependency collision"):
-                with self.subTest(resource=name, duplicate=duplicate):
-                    entries = list(self.resources.items()) + [(name, duplicate)]
-                    errors = checker.check_jar(self.root, self.make_jar(entries=entries))
+    def test_every_missing_mismatched_or_duplicate_generated_file_fails(self):
+        self.tree("module", resources=self.binary)
+        for name, data in self.binary.items():
+            for failure in ("missing", "bytes differ", "duplicate"):
+                with self.subTest(name=name, failure=failure):
+                    entries = dict(self.binary)
+                    extra = []
+                    if failure == "missing":
+                        del entries[name]
+                    elif failure == "bytes differ":
+                        entries[name] += b"stale"
+                    else:
+                        extra = [(f"META-INF/{name}", data)]
+                    errors = checker.check_jar(self.root, self.jar(resources=entries, extra=extra))
                     self.assertEqual(1, len(errors))
-                    self.assertIn(f"duplicate {name}", errors[0])
+                    self.assertIn(failure, errors[0])
+                    self.assertIn(f"META-INF/{name}", errors[0])
+        errors = checker.check_jar(self.root, self.jar(resources={}))
+        self.assertEqual(len(self.binary), len(errors))
 
-    def test_current_repository_bytes_are_the_expected_texts(self):
-        jar = self.make_jar()
-        for name in ("LICENSE.txt", "NOTICE", "THIRD_PARTY.md", "licenses/Upstream.txt"):
-            with self.subTest(source=name):
-                path = self.root / name
-                original = path.read_bytes()
-                path.write_bytes(b"new canonical text\n")
-                errors = checker.check_jar(self.root, jar)
-                self.assertEqual(1, len(errors))
-                self.assertIn(f"META-INF/{name}", errors[0])
-                path.write_bytes(original)
+    def test_conflicting_duplicate_is_also_rejected(self):
+        errors = checker.check_jar(self.root, self.jar(extra=[("META-INF/LICENSE.txt", b"foreign")]))
+        self.assertIn("duplicate META-INF/LICENSE.txt", errors[0])
 
-    def test_new_root_license_file_is_required(self):
-        jar = self.make_jar()
-        self.write("licenses/new-component/LICENSE", b"new terms")
-        errors = checker.check_jar(self.root, jar)
-        self.assertEqual(1, len(errors))
-        self.assertIn("missing META-INF/licenses/new-component/LICENSE", errors[0])
+    def test_stale_legal_namespaces_and_root_variants_are_rejected(self):
+        names = ["META-INF/licenses/source/docs/LICENSE", "META-INF/licenses/removed/NOTICE",
+                 "META-INF/dependency-licenses/DEPENDENCIES.txt", "META-INF/THIRD_PARTY.md",
+                 "META-INF/LICENSE", "META-INF/LICENSE.md", "META-INF/NOTICE.txt",
+                 "META-INF/license.TXT", "META-INF/License-old"]
+        errors = checker.check_jar(self.root, self.jar(extra=[(name, b"stale") for name in names]))
+        self.assertEqual(len(names), len(errors))
+        for name in names:
+            self.assertTrue(any(f"unexpected legal entry {name};" in error for error in errors))
 
-    def test_similar_names_do_not_substitute_for_exact_resources(self):
-        entries = [(name.lower(), data) for name, data in self.resources.items()]
-        entries += [("LICENSE.txt", self.resources["META-INF/LICENSE.txt"])]
-        errors = checker.check_jar(self.root, self.make_jar(entries=entries))
-        self.assertEqual(len(self.resources), len(errors))
-        self.assertTrue(all("missing" in error for error in errors))
+    def test_arbitrary_classes_resources_and_directory_records_are_allowed(self):
+        extra = [("pkg/Thing.class", b"class"), ("assets/image.png", b"image"),
+                 ("META-INF/services/a.Service", b"implementation"), ("META-INF/", b""),
+                 ("META-INF/licenses/", b""), ("README.md", b"readme")]
+        self.assertEqual([], checker.check_jar(self.root, self.jar(extra=extra)))
 
-    def test_unrelated_zip_entries_are_allowed(self):
-        entries = list(self.resources.items()) + [("example/Main.class", b"class bytes")]
-        self.assertEqual([], checker.check_jar(self.root, self.make_jar(entries=entries)))
+    def test_missing_tree_or_required_document_and_empty_license_fail(self):
+        jar = self.jar()
+        directory = self.root / "module/build/licenses/project"
+        for name in ("LICENSE.txt", "NOTICE"):
+            (directory / name).unlink()
+            with self.assertRaisesRegex(ValueError, f"Missing generated.*{name}"):
+                checker.check_jar(self.root, jar)
+            self.tree("module")
+        for data in (b"", b" \r\n\t", b"\xef\xbb\xbf\n"):
+            self.write(directory / "LICENSE.txt", data)
+            with self.assertRaisesRegex(ValueError, "Empty generated LICENSE"):
+                checker.check_jar(self.root, jar)
+        shutil.rmtree(directory)
+        with self.assertRaisesRegex(ValueError, "Missing generated legal tree.*rebuild"):
+            checker.check_jar(self.root, jar)
+
+    def test_no_static_root_legal_assets_are_consulted(self):
+        self.write("LICENSE.txt", b"wrong root license")
+        self.write("THIRD_PARTY.md", b"not part of JAR")
+        self.write("licenses/source/documentation/LICENSE", b"not part of JAR")
+        self.assertEqual([], checker.check_jar(self.root, self.jar()))
+
+    def test_annotations_excludes_docs_and_binary_while_nullaway_source_mit_is_allowed(self):
+        self.tree("annotations")
+        annotation_jar = "annotations/build/libs/annotations-sources.jar"
+        self.assertEqual([], checker.check_jar(self.root, self.jar(annotation_jar)))
+        for name in ("licenses/docs/LICENSE", "licenses/example/runtime-1/LICENSE"):
+            errors = checker.check_jar(self.root, self.jar(annotation_jar, extra=[(f"META-INF/{name}", b"MIT")]))
+            self.assertIn("unexpected legal entry", errors[0])
+        source = dict(self.project, **{"licenses/source/nima-scanners-2025/LICENSE": b"Source MIT"})
+        self.tree("nullaway", resources=source)
+        self.assertEqual([], checker.check_jar(self.root, self.jar("nullaway/build/libs/nullaway-sources.jar", source)))
 
 
-class ShadowResourceTests(JarTestCase):
-    def test_all_known_shadow_outputs_accept_one_dependency(self):
-        for module, name in (
-            ("jar-infer/jar-infer-cli", "jar-infer-cli-1.jar"),
-            ("jdk-annotations/astubx-generator-cli", "astubx-generator-cli-1.jar"),
-            ("jdk-javac-plugin", "jdk-javac-plugin-1-all.jar"),
-        ):
+class ArtifactSelectionTests(JarTestCase):
+    def test_known_shadow_outputs_use_complete_runtime_tree(self):
+        for module, filename, kind in (
+                ("jar-infer/jar-infer-cli", "cli-1.jar", "binary"),
+                ("jdk-annotations/astubx-generator-cli", "astubx-1.jar", "binary"),
+                ("jdk-javac-plugin", "plugin-1-all.jar", "binary")):
             with self.subTest(module=module):
-                jar, _ = self.shadow_fixture(module, name)
+                self.tree(module)
+                self.tree(module, kind, self.binary)
+                jar = self.jar(f"{module}/build/libs/{filename}", self.binary)
                 self.assertEqual([], checker.check_jar(self.root, jar))
-
-    def test_no_minimum_number_of_dependency_legal_resources(self):
-        jar, _ = self.shadow_fixture(resources=False)
-        self.assertEqual([], checker.check_jar(self.root, jar))
-
-    def test_nonshadow_source_javadoc_and_plain_plugin_jars_need_no_dependency_output(self):
-        for module in ("jar-infer/jar-infer-cli", "jdk-annotations/astubx-generator-cli"):
-            for classifier in ("nonshadow", "sources", "javadoc"):
-                with self.subTest(module=module, classifier=classifier):
-                    jar = self.make_jar(f"{module}/build/libs/tool-1-{classifier}.jar")
-                    self.assertEqual([], checker.check_jar(self.root, jar))
-        jar = self.make_jar("jdk-javac-plugin/build/libs/jdk-javac-plugin-1.jar")
-        self.assertEqual([], checker.check_jar(self.root, jar))
-
-    def test_module_location_not_basename_identifies_shadow_jars(self):
-        for name in ("jar-infer-cli-1.jar", "astubx-generator-cli-1.jar", "tool-all.jar"):
-            with self.subTest(name=name):
-                jar = self.make_jar(f"ordinary-module/build/libs/{name}")
-                self.assertEqual([], checker.check_jar(self.root, jar))
-
-    def test_missing_dependency_task_output_fails_with_rebuild_advice(self):
-        jar = self.make_jar("jar-infer/jar-infer-cli/build/libs/cli.jar")
-        status, _, stderr = self.run_main(str(jar))
-        self.assertEqual(1, status)
-        self.assertIn("Missing dependency index", stderr)
-        self.assertIn("collectDependencyLicenses", stderr)
-
-    def test_empty_whitespace_and_heading_only_dependency_indexes_fail(self):
-        jar, _ = self.shadow_fixture()
-        index = "jar-infer/jar-infer-cli/build/dependency-licenses/DEPENDENCIES.txt"
-        for data in (b"", b" \r\n\t", b"Resolved dependencies included by Shadow; review their component licenses.\n"):
-            with self.subTest(data=data):
-                self.write(index, data)
-                with self.assertRaisesRegex(ValueError, "Empty dependency index"):
+                errors = checker.check_jar(self.root, self.jar(f"{module}/build/libs/{filename}"))
+                self.assertEqual(4, len(errors))  # Both root documents plus two runtime texts.
+                shutil.rmtree(self.root / module / "build/licenses" / kind)
+                with self.assertRaisesRegex(ValueError, f"Missing generated legal tree.*{kind}"):
                     checker.check_jar(self.root, jar)
 
-    def test_each_missing_shadow_index_or_resource_fails(self):
-        jar, entries = self.shadow_fixture()
-        for missing in entries:
-            if not missing.startswith("META-INF/dependency-licenses/"):
-                continue
-            with self.subTest(resource=missing):
-                self.make_jar(jar.relative_to(self.root),
-                              [(name, data) for name, data in entries.items() if name != missing])
-                errors = checker.check_jar(self.root, jar)
-                self.assertEqual(1, len(errors))
-                self.assertIn(f"missing {missing}", errors[0])
-
-    def test_each_wrong_shadow_index_or_resource_fails(self):
-        jar, entries = self.shadow_fixture()
-        for wrong in entries:
-            if not wrong.startswith("META-INF/dependency-licenses/"):
-                continue
-            with self.subTest(resource=wrong):
-                changed = dict(entries)
-                changed[wrong] += b"different"
-                self.make_jar(jar.relative_to(self.root), changed.items())
-                errors = checker.check_jar(self.root, jar)
-                self.assertEqual(1, len(errors))
-                self.assertIn(wrong, errors[0])
-                self.assertIn("bytes differ", errors[0])
-
-    def test_duplicate_shadow_index_or_resource_fails(self):
-        jar, entries = self.shadow_fixture()
-        for name, data in entries.items():
-            if not name.startswith("META-INF/dependency-licenses/"):
-                continue
-            with self.subTest(resource=name):
-                self.make_jar(jar.relative_to(self.root), list(entries.items()) + [(name, data)])
-                errors = checker.check_jar(self.root, jar)
-                self.assertEqual(1, len(errors))
-                self.assertIn(f"duplicate {name}", errors[0])
-
-
-class JmhResourceTests(JarTestCase):
-    def test_versioned_benchmark_uses_jmh_dependency_output(self):
-        jar, _ = self.shadow_fixture("jmh", "jmh-1.2.3-SNAPSHOT-jmh.jar",
-                                     output_directory="jmh-dependency-licenses")
-        self.assertEqual([], checker.check_jar(self.root, jar))
-
-    def test_plain_jmh_jars_and_other_modules_do_not_require_benchmark_output(self):
-        for name in ("jmh/build/libs/jmh-1.2.3.jar",
-                     "jmh/build/libs/jmh-1.2.3-sources.jar",
-                     "jmh/build/libs/jmh-1.2.3-javadoc.jar",
-                     "other-module/build/libs/jmh-1.2.3-jmh.jar"):
-            with self.subTest(name=name):
-                jar = self.make_jar(name)
+    def test_excluded_cli_classifiers_and_plain_plugin_use_project_tree(self):
+        for module in ("jar-infer/jar-infer-cli", "jdk-annotations/astubx-generator-cli"):
+            self.tree(module)
+            for suffix in ("nonshadow", "sources", "javadoc"):
+                jar = self.jar(f"{module}/build/libs/cli-1-{suffix}.jar")
                 self.assertEqual([], checker.check_jar(self.root, jar))
+        for module, filename in (("jdk-javac-plugin", "plugin-1.jar"),
+                                 ("jdk-javac-plugin", "plugin-1-all-sources.jar"),
+                                 ("module", "cli-1-all.jar"),
+                                 ("module", "bench-1-jmh.jar")):
+            self.tree(module)
+            self.assertEqual([], checker.check_jar(self.root, self.jar(f"{module}/build/libs/{filename}")))
 
-    def test_shadow_output_cannot_replace_missing_jmh_output(self):
-        jar, _ = self.shadow_fixture("jmh", "jmh-1.2.3-jmh.jar")
-        status, _, stderr = self.run_main(str(jar))
-        self.assertEqual(1, status)
-        self.assertIn("Missing dependency index", stderr)
-        self.assertIn(str(self.root / "jmh/build/jmh-dependency-licenses/DEPENDENCIES.txt"), stderr)
-        self.assertIn("collectJmhDependencyLicenses", stderr)
+    def test_jmh_thin_source_and_javadoc_jars_use_project_tree(self):
+        self.tree("jmh")
+        for filename in ("bench-1.jar", "bench-1-sources.jar", "bench-1-javadoc.jar"):
+            with self.subTest(filename=filename):
+                jar = self.jar(f"jmh/build/libs/{filename}")
+                self.assertEqual([], checker.check_jar(self.root, jar))
+                errors = checker.check_jar(self.root, self.jar(f"jmh/build/libs/{filename}", {}))
+                self.assertEqual(2, len(errors))
+                self.assertTrue(all("missing META-INF/" in error for error in errors))
 
-    def test_each_missing_benchmark_index_or_resource_fails(self):
-        jar, entries = self.shadow_fixture("jmh", "jmh-1.2.3-jmh.jar",
-                                           output_directory="jmh-dependency-licenses")
-        for missing in entries:
-            if not missing.startswith("META-INF/dependency-licenses/"):
-                continue
-            with self.subTest(resource=missing):
-                self.make_jar(jar.relative_to(self.root),
-                              [(name, data) for name, data in entries.items() if name != missing])
-                errors = checker.check_jar(self.root, jar)
-                self.assertEqual(1, len(errors))
-                self.assertIn(f"missing {missing}", errors[0])
+    def test_dependency_added_and_removed_is_detected_without_static_inventory(self):
+        module = "jar-infer/jar-infer-cli"
+        directory = self.tree(module, "binary", self.binary)
+        jar = self.jar(f"{module}/build/libs/cli-1.jar", self.binary)
+        added = "licenses/new.group/added-2/LICENSE"
+        self.write(directory / added, b"New dependency terms")
+        errors = checker.check_jar(self.root, jar)
+        self.assertEqual(1, len(errors))
+        self.assertIn(f"missing META-INF/{added}", errors[0])
+        updated = dict(self.binary, **{added: b"New dependency terms"})
+        jar = self.jar(f"{module}/build/libs/cli-1.jar", updated)
+        self.assertEqual([], checker.check_jar(self.root, jar))
+        (directory / added).unlink()
+        errors = checker.check_jar(self.root, jar)
+        self.assertEqual(1, len(errors))
+        self.assertIn(f"unexpected legal entry META-INF/{added}", errors[0])
 
-    def test_each_mismatched_benchmark_index_or_resource_fails(self):
-        jar, entries = self.shadow_fixture("jmh", "jmh-1.2.3-jmh.jar",
-                                           output_directory="jmh-dependency-licenses")
-        for wrong in entries:
-            if not wrong.startswith("META-INF/dependency-licenses/"):
-                continue
-            with self.subTest(resource=wrong):
-                changed = dict(entries)
-                changed[wrong] += b"different"
-                self.make_jar(jar.relative_to(self.root), changed.items())
-                errors = checker.check_jar(self.root, jar)
-                self.assertEqual(1, len(errors))
-                self.assertIn(wrong, errors[0])
-                self.assertIn("bytes differ", errors[0])
-
-    def test_empty_benchmark_index_fails_with_jmh_rebuild_advice(self):
-        jar, _ = self.shadow_fixture("jmh", "jmh-1.2.3-jmh.jar",
-                                     output_directory="jmh-dependency-licenses")
-        self.write("jmh/build/jmh-dependency-licenses/DEPENDENCIES.txt", b"")
-        status, _, stderr = self.run_main(str(jar))
-        self.assertEqual(1, status)
-        self.assertIn("Empty dependency index", stderr)
-        self.assertIn("collectJmhDependencyLicenses", stderr)
+    def test_binary_tree_may_have_no_separate_dependency_text_files(self):
+        module = "jdk-javac-plugin"
+        self.tree(module, "binary")
+        self.assertEqual([], checker.check_jar(self.root, self.jar(f"{module}/build/libs/plugin-all.jar")))
 
 
 class CommandLineTests(JarTestCase):
-    def test_explicit_paths_bypass_git_discovery_and_report_success(self):
-        jars = [self.make_jar(), self.make_jar("outside outputs/custom.jar")]
-        with mock.patch.object(checker, "discover_jars", side_effect=AssertionError("Unexpected Git discovery")):
+    def test_explicit_jmh_fat_jar_is_rejected_even_with_matching_project_resources(self):
+        jar = self.jar("jmh/build/libs/bench-1-jmh.jar")
+        for project_tree in (False, True):
+            with self.subTest(project_tree=project_tree):
+                if project_tree:
+                    self.tree("jmh")
+                status, stdout, stderr = self.run_main(str(jar))
+                self.assertEqual(1, status)
+                self.assertEqual("", stdout)
+                self.assertIn(str(jar), stderr)
+                self.assertIn("benchmark is not covered by release licensing", stderr)
+                self.assertIn("thin/source JARs instead", stderr)
+                self.assertNotIn("Traceback", stderr)
+
+    def test_explicit_paths_lookup_modules_without_git_discovery(self):
+        self.tree("nested/module with spaces")
+        jars = [self.jar(), self.jar("nested/module with spaces/build/libs/two.jar")]
+        with mock.patch.object(checker, "discover_jars", side_effect=AssertionError("No discovery")):
             status, stdout, stderr = self.run_main(*(str(jar) for jar in jars))
-        self.assertEqual(0, status)
-        self.assertIn("2 JAR(s)", stdout)
-        self.assertEqual("", stderr)
+        self.assertEqual((0, "JAR license check passed: 2 JAR(s)\n", ""), (status, stdout, stderr))
 
-    def test_failures_name_all_archives_and_resources(self):
-        jars = [self.make_jar("module/build/libs/one.jar", []),
-                self.make_jar("module/build/libs/two.jar", [])]
-        status, stdout, stderr = self.run_main(*(str(jar) for jar in jars))
+    def test_reports_all_archives_and_all_missing_resources(self):
+        jars = [self.jar("module/build/libs/one.jar", {}), self.jar("module/build/libs/two.jar", {})]
+        status, _, stderr = self.run_main(*(str(jar) for jar in jars))
         self.assertEqual(1, status)
-        self.assertEqual("", stdout)
         for jar in jars:
-            self.assertIn(str(jar), stderr)
-        for name in self.resources:
-            self.assertIn(f"missing {name}", stderr)
+            for resource in self.project:
+                self.assertIn(f"{jar}: missing META-INF/{resource}", stderr)
 
-    def test_missing_and_invalid_archives_fail_without_tracebacks(self):
-        missing = self.root / "missing.jar"
-        invalid = self.write("invalid.jar", b"not a ZIP")
-        status, _, stderr = self.run_main(str(missing), str(invalid))
+    def test_invalid_missing_and_unlocatable_archives_fail_without_tracebacks(self):
+        paths = [self.root / "module/build/libs/missing.jar",
+                 self.write("module/build/libs/invalid.jar", b"not a ZIP"), self.jar("outside.jar")]
+        status, _, stderr = self.run_main(*(str(path) for path in paths))
         self.assertEqual(1, status)
-        self.assertIn(str(missing), stderr)
-        self.assertIn(str(invalid), stderr)
+        for path in paths:
+            self.assertIn(str(path), stderr)
+        self.assertIn("Cannot determine module", stderr)
         self.assertNotIn("Traceback", stderr)
 
-    def test_missing_canonical_text_is_not_silently_skipped(self):
-        jar = self.make_jar()
-        (self.root / "NOTICE").unlink()
-        status, _, stderr = self.run_main(str(jar))
-        self.assertEqual(1, status)
-        self.assertIn("NOTICE", stderr)
-
-    def test_missing_root_licenses_directory_fails(self):
-        jar = self.make_jar()
-        shutil.rmtree(self.root / "licenses")
-        status, _, stderr = self.run_main(str(jar))
-        self.assertEqual(1, status)
-        self.assertIn("Missing legal-resource directory", stderr)
+    def test_explicit_module_outside_root_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "outside repository"):
+            checker.legal_directory(self.root, self.root.parent / "other/build/libs/artifact.jar")
 
 
-@unittest.skipUnless(shutil.which("git"), "Git is required for temporary repository tests")
+@unittest.skipUnless(shutil.which("git"), "Git required for temporary repositories")
 class DiscoveryTests(JarTestCase):
     def setUp(self):
         super().setUp()
-        environment = {key: value for key, value in os.environ.items()
-                       if not key.upper().startswith("GIT_")}
+        environment = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
         environment.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
         patcher = mock.patch.dict(os.environ, environment, clear=True)
         patcher.start()
@@ -372,54 +291,72 @@ class DiscoveryTests(JarTestCase):
         self.git("init", "--quiet")
 
     def git(self, *arguments):
-        """Run Git in a disposable repository with isolated global configuration."""
+        """Run Git with isolated global configuration in the disposable root."""
         return subprocess.check_output(["git", *arguments], cwd=self.root, stderr=subprocess.STDOUT)
 
     def track_build(self, module):
-        """Track only a module descriptor; built JARs deliberately remain untracked."""
+        """Track a descriptor, not its output files."""
         relative = Path(module) / "build.gradle"
-        self.write(relative, b"// fixture build descriptor\n")
+        self.write(relative, b"// fixture\n")
         self.git("add", "--", relative.as_posix())
+        self.tree(module)
 
-    def test_only_tracked_modules_immediate_outputs_are_discovered(self):
+    def test_only_immediate_outputs_of_tracked_modules_are_discovered(self):
         included = []
         for module in (".", "module", "nested/module with spaces", ".hidden/module"):
             self.track_build(module)
-            included.append(self.make_jar(str(Path(module) / "build/libs/artifact.jar")))
-        included.append(self.make_jar("module/build/libs/artifact-sources.jar"))
-        included.append(self.make_jar("module/build/libs/artifact-javadoc.jar"))
+            included.append(self.jar(f"{module}/build/libs/library.jar"))
+        for suffix in ("sources", "javadoc"):
+            included.append(self.jar(f"module/build/libs/library-{suffix}.jar"))
         for module in ("buildSrc", "buildSrc/nested", "gradle/tooling"):
             self.track_build(module)
-            self.make_jar(f"{module}/build/libs/tooling.jar")
-        self.write("untracked/build.gradle", b"// not in Git\n")
-        self.make_jar("untracked/build/libs/not-a-module.jar")
-        self.make_jar("arbitrary/deep/build/libs/untracked.jar")
-        self.make_jar("module/build/libs/nested/not-immediate.jar")
-        self.make_jar("module/other/libs/not-an-output.jar")
+            self.jar(f"{module}/build/libs/tool.jar")
+        self.write("untracked/build.gradle", b"// not tracked")
+        for path in ("untracked/build/libs/ignore.jar", "module/build/libs/nested/ignore.jar",
+                     "arbitrary/deep/build/libs/ignore.jar", "module/other/libs/ignore.jar"):
+            self.jar(path)
         (self.root / "module/build/libs/directory.jar").mkdir()
-        with mock.patch.object(Path, "rglob", side_effect=AssertionError("Do not scan the repository")):
+        with mock.patch.object(Path, "rglob", side_effect=AssertionError("No repository walk")):
             self.assertEqual(sorted(included), checker.discover_jars(self.root))
         status, stdout, stderr = self.run_main()
-        self.assertEqual(0, status)
+        self.assertEqual(0, status, stderr)
         self.assertIn(f"{len(included)} JAR(s)", stdout)
-        self.assertEqual("", stderr)
 
-    def test_no_jars_fails_even_when_an_untracked_module_has_a_jar(self):
+    def test_development_only_jmh_fat_jars_are_excluded_but_project_jars_are_checked(self):
+        self.track_build("jmh")
+        self.jar("jmh/build/libs/bench-1-jmh.jar", {})
+        self.jar("jmh/build/libs/bench-2-jmh.jar", {})
+        included = [self.jar(f"jmh/build/libs/{filename}") for filename in (
+            "bench-1.jar", "bench-1-sources.jar", "bench-1-javadoc.jar")]
         self.track_build("module")
-        self.write("untracked/build.gradle", b"// not tracked\n")
-        self.make_jar("untracked/build/libs/ignored.jar")
+        included.append(self.jar("module/build/libs/other-1-jmh.jar"))
+        self.assertEqual(sorted(included), checker.discover_jars(self.root))
         status, stdout, stderr = self.run_main()
+        self.assertEqual(0, status, stderr)
+        self.assertIn("4 JAR(s)", stdout)
+
+    def test_only_development_benchmarks_does_not_pass_release_audit(self):
+        self.track_build("jmh")
+        self.jar("jmh/build/libs/bench-1-jmh.jar", {})
+        self.assertEqual([], checker.discover_jars(self.root))
+        status, _, stderr = self.run_main()
         self.assertEqual(1, status)
-        self.assertEqual("", stdout)
         self.assertIn("No JARs found", stderr)
 
-    def test_git_discovery_error_is_actionable(self):
-        with mock.patch.object(checker.subprocess, "check_output", side_effect=subprocess.CalledProcessError(
-                128, ["git", "ls-files"], stderr=b"fatal: not a git repository")):
+    def test_no_jars_fails_despite_untracked_module(self):
+        self.track_build("module")
+        self.write("untracked/build.gradle", b"not tracked")
+        self.jar("untracked/build/libs/ignore.jar")
+        status, _, stderr = self.run_main()
+        self.assertEqual(1, status)
+        self.assertIn("No JARs found", stderr)
+
+    def test_git_discovery_failure_is_actionable(self):
+        error = subprocess.CalledProcessError(128, ["git"], stderr=b"fatal: not a git repository")
+        with mock.patch.object(checker.subprocess, "check_output", side_effect=error):
             status, _, stderr = self.run_main()
         self.assertEqual(1, status)
-        self.assertIn("Cannot discover tracked Gradle modules", stderr)
-        self.assertIn("not a git repository", stderr)
+        self.assertIn("Cannot discover tracked Gradle modules: fatal: not a git repository", stderr)
 
 
 if __name__ == "__main__":

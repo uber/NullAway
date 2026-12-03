@@ -14,12 +14,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Check built JAR legal resources without changing files or running Gradle.
+"""Check JARs against their complete generated legal trees, without running Gradle.
 
-Inspect explicit JAR paths or build/libs/*.jar beside tracked build.gradle files,
-excluding buildSrc and gradle tooling. Check Shadow dependency resources against
-build/dependency-licenses and jmh/*-jmh.jar against build/jmh-dependency-licenses
-in their respective modules. Build the artifacts first.
+Pass explicit module/build/libs/*.jar paths, or discover immediate outputs beside
+Git-tracked build.gradle files (excluding buildSrc and gradle tooling). JMH fat
+JARs (jmh/build/libs/*-jmh.jar) are development-only, not release artifacts: they
+are excluded from discovery and rejected when explicitly requested. Build release
+artifacts and their build/licenses/{project,binary} trees first.
 """
 
 import argparse
@@ -31,7 +32,6 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-LEGAL_FILES = ("LICENSE.txt", "NOTICE", "THIRD_PARTY.md")
 DEFAULT_SHADOW_MODULES = (
     "jar-infer/jar-infer-cli",
     "jdk-annotations/astubx-generator-cli",
@@ -39,7 +39,7 @@ DEFAULT_SHADOW_MODULES = (
 
 
 def discover_jars(root):
-    """Inspect only immediate build/libs outputs of Git-tracked Gradle modules."""
+    """Inspect tracked modules' immediate outputs, excluding development-only JMH fat JARs."""
     try:
         tracked = subprocess.check_output(
             ["git", "ls-files", "-z", "--", "build.gradle", "*/build.gradle"],
@@ -60,74 +60,77 @@ def discover_jars(root):
         if build.anchor or ".." in build.parts:
             raise ValueError(f"Unsafe tracked Gradle path: {build}")
         jars.update(path for path in (root / build.parent / "build/libs").glob("*.jar")
-                    if path.is_file())
+                    if path.is_file()
+                    and not (build.parent == Path("jmh") and path.name.endswith("-jmh.jar")))
     return sorted(jars)
 
 
-def tree_resources(directory, prefix):
-    """Read every file in a scoped legal-text directory, retaining nested paths."""
+def legal_directory(root, jar):
+    """Select a generated tree by module location and known output classifiers."""
+    jar = jar.resolve()
+    root = root.resolve()
+    if jar.parent.name != "libs" or jar.parent.parent.name != "build":
+        raise ValueError(f"Cannot determine module for {jar}; expected <module>/build/libs/*.jar")
+    module = jar.parent.parent.parent
+    try:
+        relative = module.relative_to(root).as_posix()
+    except ValueError as error:
+        raise ValueError(f"JAR module {module} is outside repository {root}") from error
+    if relative == "jmh" and jar.name.endswith("-jmh.jar"):
+        raise ValueError("benchmark is not covered by release licensing; this JMH fat JAR is "
+                         "development-only, not a release artifact; check the module's thin/source JARs instead")
+    kind = "project"
+    if relative in DEFAULT_SHADOW_MODULES and not jar.stem.endswith(
+            ("-nonshadow", "-sources", "-javadoc")):
+        kind = "binary"
+    elif relative == "jdk-javac-plugin" and jar.name.endswith("-all.jar"):
+        kind = "binary"
+
+    return module / "build/licenses" / kind
+
+
+def tree_resources(directory):
+    """Read exactly the generated legal files, requiring the two root documents."""
     if not directory.is_dir():
-        raise ValueError(f"Missing legal-resource directory {directory}; build the legal resources first")
-    return {f"{prefix}/{path.relative_to(directory).as_posix()}": path.read_bytes()
-            for path in sorted(directory.rglob("*")) if path.is_file()}
-
-
-def project_resources(root):
-    """Load the current repository's canonical legal bytes, not canned headers."""
-    resources = {f"META-INF/{name}": (root / name).read_bytes() for name in LEGAL_FILES}
-    resources.update(tree_resources(root / "licenses", "META-INF/licenses"))
+        raise ValueError(f"Missing generated legal tree {directory}; rebuild its license task and JAR")
+    resources = {f"META-INF/{path.relative_to(directory).as_posix()}": path.read_bytes()
+                 for path in sorted(directory.rglob("*")) if path.is_file()}
+    for name in ("LICENSE.txt", "NOTICE"):
+        if f"META-INF/{name}" not in resources:
+            raise ValueError(f"Missing generated {directory / name}; rebuild its license task and JAR")
+    if not resources["META-INF/LICENSE.txt"].decode("utf-8-sig").strip():
+        raise ValueError(f"Empty generated LICENSE.txt in {directory}; rebuild its license task and JAR")
     return resources
 
 
-def shadow_module(root, jar):
-    """Identify known Shadow outputs by module location and archive classifier."""
-    directory = jar.resolve().parent
-    for module in DEFAULT_SHADOW_MODULES:
-        if directory == (root / module / "build/libs").resolve():
-            if jar.suffix == ".jar" and not jar.stem.endswith(("-nonshadow", "-sources", "-javadoc")):
-                return root / module
-            return None
-    module = root / "jdk-javac-plugin"
-    if directory == (module / "build/libs").resolve() and jar.name.endswith("-all.jar"):
-        return module
-    return None
+def is_legal_entry(name):
+    """Recognize reserved legal namespaces and stale root LICENSE/NOTICE variants."""
+    parts = name.split("/")
+    if len(parts) < 2 or parts[0].casefold() != "meta-inf":
+        return False
+    leaf = parts[1].casefold()
+    return (leaf in {"licenses", "dependency-licenses"}
+            or (len(parts) == 2 and (leaf.startswith(("license", "notice"))
+                                    or leaf == "third_party.md")))
 
 
-def dependency_resources(module, benchmark=False):
-    """Require a nonempty inventory and all files from the Shadow or JMH task output."""
-    directory = module / "build" / ("jmh-dependency-licenses" if benchmark else "dependency-licenses")
-    task = "collectJmhDependencyLicenses" if benchmark else "collectDependencyLicenses"
-    archive = "JMH JAR" if benchmark else "Shadow JAR"
-    index = directory / "DEPENDENCIES.txt"
-    if not index.is_file():
-        raise ValueError(f"Missing dependency index {index}; rebuild {task} and the {archive}")
-    data = index.read_bytes()
-    # The task writes a heading even for an empty dependency inventory.
-    if not any(b" -> " in line and all(part.strip() for part in line.split(b" -> ", 1))
-               for line in data.splitlines()):
-        raise ValueError(f"Empty dependency index {index}; rebuild {task} and the {archive}")
-    return tree_resources(directory, "META-INF/dependency-licenses")
-
-
-def check_jar(root, jar, expected=None):
-    """Return missing, duplicate, or mismatched legal entries without extracting ZIPs."""
-    required = dict(project_resources(root) if expected is None else expected)
-    module = shadow_module(root, jar)
-    if module is not None:
-        required.update(dependency_resources(module))
-    elif jar.resolve().parent == (root / "jmh/build/libs").resolve() and jar.name.endswith("-jmh.jar"):
-        required.update(dependency_resources(root / "jmh", benchmark=True))
+def check_jar(root, jar):
+    """Return all missing, duplicate, stale, or mismatched legal-resource errors."""
+    required = tree_resources(legal_directory(root, jar))
     errors = []
     with zipfile.ZipFile(jar) as archive:
-        counts = Counter(entry.filename for entry in archive.infolist())
+        counts = Counter(entry.filename for entry in archive.infolist() if not entry.is_dir())
         for name, data in required.items():
             count = counts[name]
             if not count:
-                errors.append(f"missing {name}; rebuild the JAR with legal resources")
+                errors.append(f"missing {name}; rebuild the JAR with generated legal resources")
             elif count != 1:
                 errors.append(f"duplicate {name} ({count} entries); package exactly one copy")
             elif archive.read(name) != data:
-                errors.append(f"{name}: bytes differ from current repository/task output; rebuild the JAR")
+                errors.append(f"{name}: bytes differ from generated legal tree; rebuild the JAR")
+        for name in sorted(counts):
+            if name not in required and is_legal_entry(name):
+                errors.append(f"unexpected legal entry {name}; remove stale or foreign legal resources")
     return errors
 
 
@@ -140,14 +143,13 @@ def main(argv=None):
         jars = args.jars if args.jars else discover_jars(ROOT)
         if not jars:
             raise ValueError("No JARs found; build the intended artifacts or pass explicit JAR paths")
-        expected = project_resources(ROOT)
     except (OSError, ValueError) as error:
         print(f"JAR license check failed: {error}", file=sys.stderr)
         return 1
     failed = False
     for jar in jars:
         try:
-            errors = check_jar(ROOT, jar, expected)
+            errors = check_jar(ROOT, jar)
         except (OSError, ValueError, zipfile.BadZipFile, RuntimeError) as error:
             errors = [f"cannot verify archive: {error}"]
         for error in errors:

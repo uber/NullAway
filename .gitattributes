@@ -13,6 +13,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Preserve verbatim upstream legal texts, including significant line endings
-# and upstream whitespace, rather than applying project source-code cleanup.
+# Preserve upstream legal texts in licenses/source/ and licenses/exceptions/,
+# including original line endings and whitespace. Do not normalize these copies.
 licenses/** -text -whitespace

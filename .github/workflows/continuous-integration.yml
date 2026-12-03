@@ -97,9 +97,12 @@ jobs:
           # Keep ordinary macOS and Windows test runs free of JaCoCo instrumentation overhead.
           ORG_GRADLE_PROJECT_enableJacoco: ${{ matrix.os == 'ubuntu-latest' && 'true' || 'false' }}
           ORG_GRADLE_PROJECT_cribro.diffCoverageEnabled: ${{ matrix.os == 'ubuntu-latest' && 'true' || 'false' }}
-      - name: Verify JAR license packaging
+      - name: Verify source and binary distribution licensing
         if: runner.os == 'Linux'
-        run: python scripts/check_jar_licenses.py
+        run: |
+          ./gradlew sourceDistribution
+          python scripts/check_jar_licenses.py
+          python scripts/check_license_generation.py
       - name: Run shellcheck
         run: ./gradlew shellcheck
         if: runner.os == 'Linux'
@@ -275,6 +278,7 @@ jobs:
   ci-gate:
     name: CI gate
     needs:
+      - license-check
       - build
       - suppression-remover-regression-tests
       - compile-other-projects

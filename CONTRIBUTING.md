@@ -94,6 +94,14 @@ python scripts/update_license_headers.py --check
 python scripts/check_licenses.py
 ```
 
+The unit-test pattern includes `scripts/test_source_distribution_licenses.py`.
+Linux CI also runs `./gradlew sourceDistribution` followed by
+`python scripts/check_jar_licenses.py` to check generated legal files in archives.
+It then runs `python scripts/check_license_generation.py` to exercise real Gradle
+resolution changes, missing metadata, guarded exceptions, and an extracted-source
+rebuild; this integration check requires the built tools and source archive.
+Rebuild applicable JARs before running the archive checker locally.
+
 The RAT check needs Python 3, Git and Java 11 or newer. On first use it downloads
 Apache RAT 0.16.1 from Maven Central and verifies its pinned SHA-256; subsequent
 runs recheck the cached JAR. It scans current working-tree versions of **tracked**
@@ -103,22 +111,53 @@ untracked scratch directories. Missing or unapproved licenses fail the check.
 
 `config/license-exclusions.txt` documents the narrow exclusions for legal texts,
 binary resources, strict JSON and upstream patches. Do not exclude source-file
-extensions or new modules to silence failures. When adding third-party content,
-update [THIRD_PARTY.md](THIRD_PARTY.md), the `LICENSE.txt` appendix and the required
-texts in `licenses/`; add only applicable attribution to `NOTICE`.
+extensions or new modules to silence failures. When adding copied third-party content,
+update the source inclusion manifest and provenance in [THIRD_PARTY.md](THIRD_PARTY.md)
+and the build's matching material declarations. Preserve applicable original
+texts under `licenses/source/`. In Git, keep root `LICENSE.txt` canonical
+Apache-2.0 and root `NOTICE` limited to project ASF/Uber attribution; generated
+distribution files carry the applicable third-party additions. The source archive
+also generates a canonical project-only `LICENSE-project.txt`, not a checked-in
+copy. Renderers prefer that root file when present, otherwise root `LICENSE.txt`,
+so rebuilding extracted source does not add documentation-only CC-BY/MIT entries
+to unrelated binaries.
 
 The migration script's `--check` verifies supported first-party header styles;
 Apache RAT also checks other file formats and recognizes retained third-party
 licenses. Neither check certifies ownership, resolves the model-data licensing
 questions, or audits the final dependency contents of a shaded release.
 
-All Gradle JAR tasks include the project licensing material under `META-INF/`.
-Shadow tasks additionally preserve dependency legal resources in per-artifact
-subdirectories under `META-INF/dependency-licenses/`, with a resolved dependency
-list. After building, run `python scripts/check_jar_licenses.py` to verify the
-legal resources byte-for-byte in built JARs. Review final artifacts using the
-release checklist; preserving these files
-does not by itself resolve every dependency's redistribution obligations.
+License generation follows [JMeter's approach](https://github.com/apache/jmeter/blob/master/src/licenses/build.gradle.kts),
+using `GatherLicenseTask` and `Apache2LicenseRenderer` from
+`com.github.vlsi.gradle:stage-vote-release-plugin:3.0.2`. The scopes are separate:
+
+- Root `sourceLicenseDir` (with `renderLicenseForSource`) prepares
+  `build/licenses/source` for the tracked source distribution.
+- Module `projectLicenseDir` (with `gatherProjectLicenses` and
+  `renderProjectLicense`) prepares `build/licenses/project` for that module's
+  code, including only its incorporated source contributions.
+- Shadow-module `binaryLicenseDir` (with `gatherBinaryLicenses` and
+  `renderLicenseForBinary`) prepares `build/licenses/binary` for its packaged
+  resolved dependencies and contributions from included project components.
+
+Release JARs package only their applicable generated tree under `META-INF/`; do not add
+root `THIRD_PARTY.md` or all checked-in legal texts to binaries. Generated binary
+output is authoritative for dependency selection. Do not maintain a second
+resolved dependency catalog in source documentation. Apache-2.0 is covered by the canonical project
+license without extra copies; WALA's EPL-2.0 text needs an exception because plugin 3.0.2 cannot
+supply it. For missing legal resources or incorrect detection use only
+[documented, exact-version exceptions](licenses/exceptions/README.md), re-review
+them on upgrades, and request upstream fixes. Build and inspect the applicable
+outputs after changes, following [RELEASING.md](RELEASING.md); successful
+gathering and rendering do not establish redistribution permission.
+
+The development-only JMH fat benchmark is outside release-license generation
+and packaging. The archive checker skips `jmh/*-jmh.jar` by default; explicitly
+checking it fails as `not covered by release licensing`. JMH's thin/source JARs
+retain their own-source Pig licensing. Before distributing a fat benchmark,
+wire its actual dependency graph through binary gathering and complete legal
+review; do not infer coverage from a passing release check. No benchmark-only
+exception texts are maintained.
 
 Code coverage and mutation testing
 ----------------------------------
