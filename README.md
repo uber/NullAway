@@ -1,3 +1,20 @@
+<!--
+Licensed to the Apache Software Foundation (ASF) under one or more
+contributor license agreements.  See the NOTICE file distributed with
+this work for additional information regarding copyright ownership.
+The ASF licenses this file to You under the Apache License, Version 2.0
+(the "License"); you may not use this file except in compliance with
+the License.  You may obtain a copy of the License at
+
+     https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+-->
+
 ## NullAway: Fast Annotation-Based Null Checking for Java [![Build Status](https://github.com/uber/nullaway/actions/workflows/continuous-integration.yml/badge.svg)](https://github.com/uber/nullaway/actions/workflows/continuous-integration.yml) [![Coverage Status](https://codecov.io/github/uber/NullAway/coverage.svg?branch=master)](https://codecov.io/github/uber/NullAway?branch=master)
 
 NullAway is a tool to help eliminate `NullPointerException`s (NPEs) in your Java code.  To use NullAway, first add `@Nullable` annotations in your code wherever a field, method parameter, or return value may be `null`.  Given these annotations, NullAway performs a series of type-based, local checks to ensure that any pointer that gets dereferenced in your code cannot be `null`.  NullAway is similar to the type-based nullability checking in the Kotlin and Swift languages, and the [Checker Framework](https://checkerframework.org/) and [Eradicate](https://fbinfer.com/docs/1.1.0/checker-eradicate/) null checkers for Java.
@@ -140,9 +157,14 @@ For help with setup, configuration, and usage, see the [configuration guide](htt
 
 ## Contributors
 
-We'd love for you to contribute to NullAway!  Please note that once
-you create a pull request, you will be asked to sign our [Uber Contributor License Agreement](https://docs.google.com/a/uber.com/forms/d/1pAwS_-dA1KhPlfxzYLBqK6rsSWwRwH95OCCZrcsY5rk/viewform).
+We'd love for you to contribute to Apache NullAway! See [CONTRIBUTING.md](CONTRIBUTING.md)
+and the [ASF contributor agreements](https://www.apache.org/licenses/contributor-agreements.html).
 
 ## License
 
-NullAway is licensed under the MIT license.  See the LICENSE.txt file for more information.
+NullAway is licensed under the Apache License, Version 2.0. [LICENSE.txt](LICENSE.txt)
+and [NOTICE](NOTICE) describe the project; incorporated third-party material keeps
+its own terms. See [source provenance and open release-review items](THIRD_PARTY.md).
+Source distributions and module artifacts have separately generated legal files;
+each binary's `META-INF/` legal tree records its applicable components, rather
+than a repository-wide dependency catalog. See [RELEASING.md](RELEASING.md).

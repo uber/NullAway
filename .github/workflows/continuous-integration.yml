@@ -1,3 +1,18 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#      https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 name: Continuous integration
 on:
   merge_group:
@@ -12,6 +27,30 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  license-check:
+    name: "Apache license headers"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out NullAway sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Test license tooling
+        run: python -B -m unittest discover -s scripts -p 'test_*license*.py'
+      - name: Check first-party header consistency
+        run: python scripts/update_license_headers.py --check
+      - name: Check licenses with Apache RAT
+        run: python scripts/check_licenses.py
   build:
     name: "Build and test on ${{ matrix.os }}"
     strategy:
@@ -58,6 +97,12 @@ jobs:
           # Keep ordinary macOS and Windows test runs free of JaCoCo instrumentation overhead.
           ORG_GRADLE_PROJECT_enableJacoco: ${{ matrix.os == 'ubuntu-latest' && 'true' || 'false' }}
           ORG_GRADLE_PROJECT_cribro.diffCoverageEnabled: ${{ matrix.os == 'ubuntu-latest' && 'true' || 'false' }}
+      - name: Verify source and binary distribution licensing
+        if: runner.os == 'Linux'
+        run: |
+          ./gradlew sourceDistribution
+          python scripts/check_jar_licenses.py
+          python scripts/check_license_generation.py
       - name: Run shellcheck
         run: ./gradlew shellcheck
         if: runner.os == 'Linux'
@@ -233,6 +278,7 @@ jobs:
   ci-gate:
     name: CI gate
     needs:
+      - license-check
       - build
       - suppression-remover-regression-tests
       - compile-other-projects

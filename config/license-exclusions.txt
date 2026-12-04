@@ -1,0 +1,53 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#      https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Python fnmatch globs against complete Git-relative paths, case-sensitive.
+# Do not exclude source extensions, new modules, or whole third-party trees.
+
+# Legal texts are the notices themselves, not files needing an ASF header.
+LICENSE.txt
+NOTICE
+licenses/*
+
+# Agent instructions omit boilerplate to avoid loading it into every context.
+AGENTS.md
+# Git symlink to those instructions; do not follow it or require a header in
+# the target-name placeholder used by Git on Windows.
+CLAUDE.md
+
+# Strict JSON does not permit a comment header.
+renovate.json
+
+# Verbatim upstream patch payloads; prepending source comments can break patches.
+.github/third-party/calcite/sql-select-operator-hints.patch
+.github/third-party/spring-framework/37528-content-caching-response-wrapper.patch
+
+# Upstream binary wrapper; contains its own META-INF/LICENSE (THIRD_PARTY.md).
+gradle/wrapper/gradle-wrapper.jar
+
+# Binary serialized models: no text header can be inserted. Provenance and
+# outstanding redistribution review are recorded individually in THIRD_PARTY.md.
+nullaway/src/main/resources/jspecify-jdk.astubx
+jar-infer/android-jarinfer-models-sdk28/src/main/resources/jarinfer.astubx
+jar-infer/android-jarinfer-models-sdk29/src/main/resources/jarinfer.astubx
+jar-infer/android-jarinfer-models-sdk30/src/main/resources/jarinfer.astubx
+jar-infer/android-jarinfer-models-sdk31/src/main/resources/jarinfer.astubx
+
+# Binary test keystore, not source or an embedded third-party library.
+jar-infer/jar-infer-lib/src/test/resources/testKeyStore.jks
+
+# Binary sample assets; provenance review is recorded in THIRD_PARTY.md.
+sample-app/src/main/res/mipmap-xxhdpi/ic_launcher.png
+sample-app/src/main/res/mipmap-xxhdpi/ic_launcher_round.png
