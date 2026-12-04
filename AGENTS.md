@@ -36,6 +36,11 @@ After you add or change tests for a change to `<module>/src/main`, run
 part of `test`.  PIT runs only the tests of the module whose code it mutates, so for a change to `nullaway/src/main`
 name test classes under `nullaway/src/test`.
 
+If no caller can observe a live mutant, mark it on its line with `// mutant: equivalent <id> -- <reason>`, where `<id>`
+is the text in brackets after the mutant in the `pitestDiff` report, such as `MathMutator#2`, and say so in the PR.  On
+a line that also carries `// diff-coverage: ignore -- <reason>`, put the mutant marker after it.  Run
+`./gradlew -q cribro` before your first measurement in a task: it explains both reports and the marker syntax.
+
 # Third-party projects in CI
 
 When a `Build <project> with snapshot` CI job fails, read `.github/third-party/README.md`.
