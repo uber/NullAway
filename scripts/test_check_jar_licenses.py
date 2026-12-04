@@ -235,6 +235,20 @@ class ArtifactSelectionTests(JarTestCase):
 
 
 class CommandLineTests(JarTestCase):
+    def test_explicit_jarinfer_test_model_is_rejected_as_a_non_release_artifact(self):
+        module = "jar-infer/test-java-lib-jarinfer"
+        jar = self.jar(f"{module}/build/libs/test-java-lib-jarinfer.astubx.jar")
+        for project_tree in (False, True):
+            with self.subTest(project_tree=project_tree):
+                if project_tree:
+                    self.tree(module)
+                status, stdout, stderr = self.run_main(str(jar))
+                self.assertEqual(1, status)
+                self.assertEqual("", stdout)
+                self.assertIn("JarInfer-generated test model is not covered by release licensing", stderr)
+                self.assertIn("Gradle-built JARs instead", stderr)
+                self.assertNotIn("Traceback", stderr)
+
     def test_explicit_jmh_fat_jar_is_rejected_even_with_matching_project_resources(self):
         jar = self.jar("jmh/build/libs/bench-1-jmh.jar")
         for project_tree in (False, True):
@@ -334,6 +348,34 @@ class DiscoveryTests(JarTestCase):
         status, stdout, stderr = self.run_main()
         self.assertEqual(0, status, stderr)
         self.assertIn("4 JAR(s)", stdout)
+
+    def test_jarinfer_test_output_is_excluded_without_hiding_other_model_or_project_jars(self):
+        module = "jar-infer/test-java-lib-jarinfer"
+        self.track_build(module)
+        self.jar(f"{module}/build/libs/test-java-lib-jarinfer.astubx.jar", {})
+        included = [self.jar(f"{module}/build/libs/{filename}") for filename in (
+            "test-java-lib-jarinfer.jar", "test-java-lib-jarinfer-base.jar",
+            "test-java-lib-jarinfer-sources.jar", "another.astubx.jar")]
+        self.track_build("another-module")
+        included.append(self.jar("another-module/build/libs/test-java-lib-jarinfer.astubx.jar"))
+        self.assertEqual(sorted(included), checker.discover_jars(self.root))
+        status, stdout, stderr = self.run_main()
+        self.assertEqual(0, status, stderr)
+        self.assertIn("5 JAR(s)", stdout)
+        # A missing notice in an actual module JAR must still fail the audit.
+        self.jar(f"{module}/build/libs/test-java-lib-jarinfer.jar", {})
+        status, _, stderr = self.run_main()
+        self.assertEqual(1, status)
+        self.assertIn("test-java-lib-jarinfer.jar: missing META-INF/NOTICE", stderr)
+
+    def test_only_jarinfer_test_output_does_not_pass_release_audit(self):
+        module = "jar-infer/test-java-lib-jarinfer"
+        self.track_build(module)
+        self.jar(f"{module}/build/libs/test-java-lib-jarinfer.astubx.jar", {})
+        self.assertEqual([], checker.discover_jars(self.root))
+        status, _, stderr = self.run_main()
+        self.assertEqual(1, status)
+        self.assertIn("No JARs found", stderr)
 
     def test_only_development_benchmarks_does_not_pass_release_audit(self):
         self.track_build("jmh")

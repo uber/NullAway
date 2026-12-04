@@ -19,7 +19,8 @@
 Pass explicit module/build/libs/*.jar paths, or discover immediate outputs beside
 Git-tracked build.gradle files (excluding buildSrc and gradle tooling). JMH fat
 JARs (jmh/build/libs/*-jmh.jar) are development-only, not release artifacts: they
-are excluded from discovery and rejected when explicitly requested. Build release
+are excluded from discovery and rejected when explicitly requested. The specific
+JarInfer-generated test model below is excluded for the same reason. Build release
 artifacts and their build/licenses/{project,binary} trees first.
 """
 
@@ -36,10 +37,14 @@ DEFAULT_SHADOW_MODULES = (
     "jar-infer/jar-infer-cli",
     "jdk-annotations/astubx-generator-cli",
 )
+# JarInferTest writes this model beside its input JAR; it is not a distribution.
+JARINFER_TEST_MODEL = Path(
+    "jar-infer/test-java-lib-jarinfer/build/libs/test-java-lib-jarinfer.astubx.jar"
+)
 
 
 def discover_jars(root):
-    """Inspect tracked modules' immediate outputs, excluding development-only JMH fat JARs."""
+    """Inspect tracked modules' immediate outputs, excluding known non-release artifacts."""
     try:
         tracked = subprocess.check_output(
             ["git", "ls-files", "-z", "--", "build.gradle", "*/build.gradle"],
@@ -60,7 +65,7 @@ def discover_jars(root):
         if build.anchor or ".." in build.parts:
             raise ValueError(f"Unsafe tracked Gradle path: {build}")
         jars.update(path for path in (root / build.parent / "build/libs").glob("*.jar")
-                    if path.is_file()
+                    if path.is_file() and path != root / JARINFER_TEST_MODEL
                     and not (build.parent == Path("jmh") and path.name.endswith("-jmh.jar")))
     return sorted(jars)
 
@@ -76,6 +81,9 @@ def legal_directory(root, jar):
         relative = module.relative_to(root).as_posix()
     except ValueError as error:
         raise ValueError(f"JAR module {module} is outside repository {root}") from error
+    if jar == root / JARINFER_TEST_MODEL:
+        raise ValueError("JarInfer-generated test model is not covered by release licensing; "
+                         "check the module's Gradle-built JARs instead")
     if relative == "jmh" and jar.name.endswith("-jmh.jar"):
         raise ValueError("benchmark is not covered by release licensing; this JMH fat JAR is "
                          "development-only, not a release artifact; check the module's thin/source JARs instead")
