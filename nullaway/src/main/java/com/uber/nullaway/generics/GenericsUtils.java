@@ -8,6 +8,7 @@ import com.google.errorprone.suppliers.Supplier;
 import com.google.errorprone.suppliers.Suppliers;
 import com.google.errorprone.util.ASTHelpers;
 import com.sun.source.tree.MemberReferenceTree;
+import com.sun.tools.javac.code.Attribute;
 import com.sun.tools.javac.code.BoundKind;
 import com.sun.tools.javac.code.Symbol;
 import com.sun.tools.javac.code.Symtab;
@@ -138,6 +139,22 @@ public class GenericsUtils {
   }
 
   /**
+   * Returns the upper bound {@code formalTypeVariable} declares, with the nullness {@link
+   * #wildcardUpperBound} gives an unbounded wildcard that instantiates it.
+   */
+  static Type declaredUpperBound(
+      Type.TypeVar formalTypeVariable, VisitorState state, Config config, Handler handler) {
+    return applyDeclarationUpperBoundNullabilityIfApplicable(
+        formalTypeVariable.getUpperBound(), formalTypeVariable, state, config, handler);
+  }
+
+  /** Returns the effective upper bounds of the type arguments in a parameterized class. */
+  static java.util.List<Type> effectiveUpperBoundsForTypeArguments(
+      ClassType classType, VisitorState state, Config config, Handler handler) {
+    return effectiveUpperBoundsForTypeArguments(classType, state, config, handler, null);
+  }
+
+  /**
    * Returns the effective upper bound of each type argument of {@code classType}.
    *
    * <p>For a non-wildcard argument, the effective upper bound is the argument itself. For a
@@ -150,10 +167,16 @@ public class GenericsUtils {
    * @param state visitor state
    * @param config NullAway configuration
    * @param handler NullAway extension handler
+   * @param mismatches diagnostic recorder for captures created for written wildcards, or {@code
+   *     null} if the comparison is not being recorded
    * @return effective upper bounds aligned with {@link ClassType#getTypeArguments()}
    */
   static java.util.List<Type> effectiveUpperBoundsForTypeArguments(
-      ClassType classType, VisitorState state, Config config, Handler handler) {
+      ClassType classType,
+      VisitorState state,
+      Config config,
+      Handler handler,
+      @Nullable NullabilityMismatches mismatches) {
     List<Type> typeArguments = classType.getTypeArguments();
     List<Type> correspondingTypeVariables = classType.tsym.type.getTypeArguments();
     Verify.verify(
@@ -187,8 +210,14 @@ public class GenericsUtils {
     for (int i = 0; i < typeArguments.size(); i++) {
       Type typeArgument = typeArguments.get(i);
       if (typeArgument instanceof CapturedType || typeArgument instanceof WildcardType) {
-        captureToFormalTypeVar.put(
-            capturedTypeArguments.get(i), (Type.TypeVar) correspondingTypeVariables.get(i));
+        Type captured = capturedTypeArguments.get(i);
+        Type.TypeVar formal = (Type.TypeVar) correspondingTypeVariables.get(i);
+        captureToFormalTypeVar.put(captured, formal);
+        if (mismatches != null
+            && typeArgument instanceof WildcardType
+            && captured instanceof CapturedType capture) {
+          mismatches.recordCapture(capture, formal);
+        }
       }
     }
 
@@ -377,6 +406,22 @@ public class GenericsUtils {
     return upperBound;
   }
 
+  /**
+   * Whether {@code type} is {@code @Nullable} at its top level by an annotation NullAway added
+   * rather than one written in the source, as {@link
+   * #applyDeclarationUpperBoundNullabilityIfApplicable} adds to the upper bound of a type variable
+   * of unannotated code that carries no nullness annotation of its own.
+   */
+  static boolean hasSyntheticNullable(Type type, VisitorState state) {
+    Symbol.TypeSymbol synthetic = GenericsChecks.getSyntheticNullableAnnotType(state).tsym;
+    for (Attribute.TypeCompound annotation : type.getAnnotationMirrors()) {
+      if (annotation.type.tsym.equals(synthetic)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private static boolean hasNullnessAnnotation(Type type, Config config) {
     return isAnnotatedAsNonNull(type, config) || isAnnotatedAsNullable(type, config);
   }
@@ -446,7 +491,11 @@ public class GenericsUtils {
     return isAnnotatedAsNullable(upperBound, config);
   }
 
-  private static boolean fromUnannotatedMethodOrClass(
+  /**
+   * Returns true if {@code typeVarElement} is declared by a method or class that NullAway treats as
+   * unannotated code.
+   */
+  static boolean fromUnannotatedMethodOrClass(
       Element typeVarElement, Config config, Handler handler, VisitorState state) {
     Element enclosingElement = typeVarElement.getEnclosingElement();
     if (!(enclosingElement instanceof Symbol.MethodSymbol)

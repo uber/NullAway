@@ -1,9 +1,76 @@
 package com.uber.nullaway;
 
+import static com.google.common.truth.Truth.assertThat;
+import static com.uber.nullaway.ErrorMessage.MessageTypes.ASSIGN_GENERIC_NULLABLE;
+import static com.uber.nullaway.ErrorMessage.MessageTypes.PASS_NULLABLE_GENERIC;
+import static com.uber.nullaway.ErrorMessage.MessageTypes.RETURN_NULLABLE_GENERIC;
+
+import com.uber.nullaway.generics.JSpecifyJavacConfig;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
 import org.junit.Test;
 
 public class SuppressionTests extends NullAwayTestsBase {
+
+  @Test
+  public void eachGenericMismatchLooksUpSuppressionOnce() {
+    List<Map.Entry<ErrorMessage.MessageTypes, Boolean>> lookups = new ArrayList<>();
+    ErrorBuilder.suppressionLookupListener =
+        (type, suppressed) -> lookups.add(Map.entry(type, suppressed));
+    try {
+      makeTestHelperWithArgs(
+              JSpecifyJavacConfig.withJSpecifyModeArgs(
+                  List.of(
+                      "-XepOpt:NullAway:OnlyNullMarked=true",
+                      "-XepOpt:NullAway:ExcludedClassAnnotations=Test.Excluded")))
+          .addSourceLines(
+              "Test.java",
+              """
+              import java.util.Collection;
+              import java.util.List;
+              import org.jspecify.annotations.NullMarked;
+              @NullMarked
+              class Test {
+                @interface Excluded {}
+                static void take(Collection<? extends Object> values) {}
+                @Excluded
+                static class Inner {
+                  Collection<? extends Object> suppressed(List<?> values) {
+                    Collection<? extends Object> assigned = values;
+                    take(values);
+                    return values;
+                  }
+                }
+                Collection<? extends Object> reported(List<?> values) {
+                  // BUG: Diagnostic contains: incompatible nullability in type argument
+                  Collection<? extends Object> assigned = values;
+                  // BUG: Diagnostic contains: incompatible nullability in type argument
+                  take(values);
+                  // BUG: Diagnostic contains: incompatible nullability in type argument
+                  return values;
+                }
+                Collection<? extends Object> compatible(List<Object> values) {
+                  Collection<? extends Object> assigned = values;
+                  take(values);
+                  return values;
+                }
+              }
+              """)
+          .doTest();
+    } finally {
+      ErrorBuilder.suppressionLookupListener = null;
+    }
+    assertThat(lookups)
+        .containsExactly(
+            Map.entry(ASSIGN_GENERIC_NULLABLE, true),
+            Map.entry(PASS_NULLABLE_GENERIC, true),
+            Map.entry(RETURN_NULLABLE_GENERIC, true),
+            Map.entry(ASSIGN_GENERIC_NULLABLE, false),
+            Map.entry(PASS_NULLABLE_GENERIC, false),
+            Map.entry(RETURN_NULLABLE_GENERIC, false));
+  }
 
   @Test
   public void additionalSuppressionNamesTest() {

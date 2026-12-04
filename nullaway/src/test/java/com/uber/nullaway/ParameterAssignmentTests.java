@@ -72,14 +72,14 @@ public class ParameterAssignmentTests extends NullAwayTestsBase {
             @NullMarked
             class Test {
               void typeArgumentMismatchIsReported(List<String> p, List<@Nullable String> q) {
-                // BUG: Diagnostic contains: incompatible types: List<@Nullable String> cannot be converted to List<String>
+                // BUG: Diagnostic contains: incompatible nullability in type argument for E of List: source has @Nullable String where target requires String
                 p = q;
               }
               void matchingTypeArgumentsAreAllowed(List<@Nullable String> p, List<@Nullable String> q) {
                 p = q;
               }
               void arrayElementMismatchIsReported(String[] p, @Nullable String[] q) {
-                // BUG: Diagnostic contains: incompatible types: @Nullable String [] cannot be converted to String []
+                // BUG: Diagnostic contains: incompatible nullability in component type: source has @Nullable String where target requires String
                 p = q;
               }
               void matchingArrayElementTypesAreAllowed(@Nullable String[] p, @Nullable String[] q) {

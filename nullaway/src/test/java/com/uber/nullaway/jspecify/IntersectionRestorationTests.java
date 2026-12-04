@@ -36,7 +36,7 @@ public class IntersectionRestorationTests extends NullAwayTestsBase {
               }
 
               void rejectsNonNullMatchingComponent(Factory<String> factory) {
-                // BUG: Diagnostic contains: incompatible types
+                // BUG: Diagnostic contains: incompatible nullability in type argument for E of A: source has @Nullable String where target requires String
                 A<String> result = factory.fromA().get();
               }
 
@@ -45,7 +45,7 @@ public class IntersectionRestorationTests extends NullAwayTestsBase {
               }
 
               void rejectsWideningOtherInvariantComponent(Factory<String> factory) {
-                // BUG: Diagnostic contains: incompatible types
+                // BUG: Diagnostic contains: incompatible nullability in type argument for E of B: a non-wildcard type argument must have the same nullability in source and target; source has String where target requires @Nullable String
                 B<@Nullable String> result = factory.fromA().get();
               }
 
@@ -54,7 +54,7 @@ public class IntersectionRestorationTests extends NullAwayTestsBase {
               }
 
               void rejectsWideningMatchingInvariantComponent(Factory<String> factory) {
-                // BUG: Diagnostic contains: incompatible types
+                // BUG: Diagnostic contains: incompatible nullability in type argument for E of B: a non-wildcard type argument must have the same nullability in source and target; source has String where target requires @Nullable String
                 B<@Nullable String> result = factory.fromB().get();
               }
             }
