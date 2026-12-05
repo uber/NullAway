@@ -114,11 +114,10 @@ public final class GenericsChecks {
         Map<ConstraintSolver.InferenceVariable, ConstraintSolver.InferredNullability> solution,
         IdentityHashMap<MethodInvocationTree, Nullness> polyNullnessByInvocation) {
       this.polyNullnessByInvocation = polyNullnessByInvocation;
-      solution.forEach(
-          (inferenceVar, nullability) ->
-              typeVarNullabilityBySite
-                  .computeIfAbsent(inferenceVar.site(), unused -> new LinkedHashMap<>())
-                  .put(inferenceVar.typeVariable(), nullability));
+      solution.forEach((inferenceVar, nullability) ->
+          typeVarNullabilityBySite
+              .computeIfAbsent(inferenceVar.site(), unused -> new LinkedHashMap<>())
+              .put(inferenceVar.typeVariable(), nullability));
     }
 
     /**
@@ -1013,12 +1012,11 @@ public final class GenericsChecks {
       Tree invocationTree, Type.MethodType invocationType, Tree argumentTree) {
     AtomicReference<@Nullable Type> formalParamTypeRef = new AtomicReference<>();
     new InvocationArguments(invocationTree, invocationType)
-        .forEach(
-            (arg, pos, formalParamType, unused) -> {
-              if (ASTHelpers.stripParentheses(arg) == argumentTree) {
-                formalParamTypeRef.set(formalParamType);
-              }
-            });
+        .forEach((arg, pos, formalParamType, unused) -> {
+          if (ASTHelpers.stripParentheses(arg) == argumentTree) {
+            formalParamTypeRef.set(formalParamType);
+          }
+        });
     return formalParamTypeRef.get();
   }
 
@@ -1543,26 +1541,25 @@ public final class GenericsChecks {
           callMethodType = executableType;
         }
         new InvocationArguments(callTree, callMethodType)
-            .forEach(
-                (argumentWithParentheses, argPos, formalParamType, unused) -> {
-                  ExpressionTree argument = ASTHelpers.stripParentheses(argumentWithParentheses);
-                  if (argument instanceof LambdaExpressionTree
-                      || argument instanceof MemberReferenceTree) {
-                    Type polyExprTreeType = ASTHelpers.getType(argument);
-                    if (polyExprTreeType != null) {
-                      Type formalParamGroundTargetType =
-                          GenericsUtils.groundTargetType(formalParamType, state, config, handler);
-                      Type typeWithInferredNullability =
-                          TypeSubstitutionUtils.updateTypeWithInferredNullability(
-                              polyExprTreeType,
-                              formalParamGroundTargetType,
-                              typeVarNullability,
-                              state,
-                              config);
-                      inferredPolyExpressionTypes.put(argument, typeWithInferredNullability);
-                    }
-                  }
-                });
+            .forEach((argumentWithParentheses, argPos, formalParamType, unused) -> {
+              ExpressionTree argument = ASTHelpers.stripParentheses(argumentWithParentheses);
+              if (argument instanceof LambdaExpressionTree
+                  || argument instanceof MemberReferenceTree) {
+                Type polyExprTreeType = ASTHelpers.getType(argument);
+                if (polyExprTreeType != null) {
+                  Type formalParamGroundTargetType =
+                      GenericsUtils.groundTargetType(formalParamType, state, config, handler);
+                  Type typeWithInferredNullability =
+                      TypeSubstitutionUtils.updateTypeWithInferredNullability(
+                          polyExprTreeType,
+                          formalParamGroundTargetType,
+                          typeVarNullability,
+                          state,
+                          config);
+                  inferredPolyExpressionTypes.put(argument, typeWithInferredNullability);
+                }
+              }
+            });
       }
       return successResult;
     } catch (UnsatisfiableConstraintsException e) {
@@ -3021,102 +3018,101 @@ public final class GenericsChecks {
     Type.MethodType finalMethodType =
         getInvokedMethodTypeAtCall(methodSymbol, tree, null, state, false);
     new InvocationArguments(tree, finalMethodType)
-        .forEach(
-            (currentActualParam, argPos, formalParameter, unused) -> {
-              if (formalParameter.isRaw()) {
-                // bail out of any checking involving raw types for now
-                return;
-              }
+        .forEach((currentActualParam, argPos, formalParameter, unused) -> {
+          if (formalParameter.isRaw()) {
+            // bail out of any checking involving raw types for now
+            return;
+          }
 
-              TreePath pathToParam = pathWithLeaf(state.getPath(), currentActualParam);
-              NullabilityUtil.ExprTreeAndState actualParameterAndState =
-                  NullabilityUtil.stripParensAndUpdateTreePath(
-                      currentActualParam, state.withPath(pathToParam));
-              ExpressionTree actualParameterWithoutParentheses = actualParameterAndState.expr();
-              if (actualParameterWithoutParentheses
-                  instanceof MemberReferenceTree memberReferenceTree) {
-                // the type of the method reference tree provided by javac may not capture
-                // nullability of nested types. So, do explicit type checks based on the return
-                // and parameter types of the referenced method. Type arguments of an unmarked
-                // functional interface method have unspecified nullness and are not checked, as
-                // for the arguments of a call to an unmarked method.
-                if (!CodeAnnotationInfo.instance(state.context)
-                    .isSymbolUnannotated(
-                        NullabilityUtil.getFunctionalInterfaceMethod(
-                            memberReferenceTree, state.getTypes()),
-                        config,
-                        handler)) {
-                  Type groundFormalParameter =
-                      GenericsUtils.groundTargetType(formalParameter, state, config, handler);
-                  inferMethodReferenceTypeArguments(
-                      memberReferenceTree, groundFormalParameter, actualParameterAndState.state());
-                  if (!hasReportedInferenceFailure(memberReferenceTree)) {
-                    GenericsUtils.processMethodRefTypeRelations(
-                        this,
-                        groundFormalParameter,
-                        memberReferenceTree,
-                        actualParameterAndState.state(),
-                        (subtype, supertype, relationKind) -> {
-                          if (!subtypeParameterNullability(supertype, subtype, state)) {
-                            if (relationKind == MethodRefTypeRelationKind.RETURN) {
-                              reportInvalidMethodReferenceReturnTypeError(
-                                  memberReferenceTree, supertype, subtype, state);
-                            } else {
-                              reportInvalidMethodReferenceParameterTypeError(
-                                  memberReferenceTree, subtype, supertype, state);
-                            }
-                          }
-                        });
-                  }
-                }
-                maybeStorePolyExpressionTypeFromTarget(
-                    actualParameterWithoutParentheses, formalParameter, state);
-                return;
+          TreePath pathToParam = pathWithLeaf(state.getPath(), currentActualParam);
+          NullabilityUtil.ExprTreeAndState actualParameterAndState =
+              NullabilityUtil.stripParensAndUpdateTreePath(
+                  currentActualParam, state.withPath(pathToParam));
+          ExpressionTree actualParameterWithoutParentheses = actualParameterAndState.expr();
+          if (actualParameterWithoutParentheses
+              instanceof MemberReferenceTree memberReferenceTree) {
+            // the type of the method reference tree provided by javac may not capture
+            // nullability of nested types. So, do explicit type checks based on the return
+            // and parameter types of the referenced method. Type arguments of an unmarked
+            // functional interface method have unspecified nullness and are not checked, as
+            // for the arguments of a call to an unmarked method.
+            if (!CodeAnnotationInfo.instance(state.context)
+                .isSymbolUnannotated(
+                    NullabilityUtil.getFunctionalInterfaceMethod(
+                        memberReferenceTree, state.getTypes()),
+                    config,
+                    handler)) {
+              Type groundFormalParameter =
+                  GenericsUtils.groundTargetType(formalParameter, state, config, handler);
+              inferMethodReferenceTypeArguments(
+                  memberReferenceTree, groundFormalParameter, actualParameterAndState.state());
+              if (!hasReportedInferenceFailure(memberReferenceTree)) {
+                GenericsUtils.processMethodRefTypeRelations(
+                    this,
+                    groundFormalParameter,
+                    memberReferenceTree,
+                    actualParameterAndState.state(),
+                    (subtype, supertype, relationKind) -> {
+                      if (!subtypeParameterNullability(supertype, subtype, state)) {
+                        if (relationKind == MethodRefTypeRelationKind.RETURN) {
+                          reportInvalidMethodReferenceReturnTypeError(
+                              memberReferenceTree, supertype, subtype, state);
+                        } else {
+                          reportInvalidMethodReferenceParameterTypeError(
+                              memberReferenceTree, subtype, supertype, state);
+                        }
+                      }
+                    });
               }
+            }
+            maybeStorePolyExpressionTypeFromTarget(
+                actualParameterWithoutParentheses, formalParameter, state);
+            return;
+          }
 
-              Type actualParameterType;
-              if (actualParameterWithoutParentheses instanceof LambdaExpressionTree) {
-                maybeStorePolyExpressionTypeFromTarget(
-                    actualParameterWithoutParentheses, formalParameter, state);
-              }
-              Type inferredPolyType =
-                  inferredPolyExpressionTypes.get(actualParameterWithoutParentheses);
-              if (inferredPolyType != null) {
-                actualParameterType = inferredPolyType;
-              } else {
-                actualParameterType = getTreeType(currentActualParam, state.withPath(pathToParam));
-              }
-              if (actualParameterType != null) {
-                if (isCallNeedingInference(currentActualParam)) {
-                  // infer the type of the method call based on the assignment context
-                  // and the formal parameter type
-                  actualParameterType =
-                      inferCallType(
-                          state.withPath(pathToParam),
-                          currentActualParam,
-                          pathToParam,
-                          formalParameter,
-                          false,
-                          false);
-                } else if (currentActualParam
-                    instanceof ConditionalExpressionTree conditionalExpressionTree) {
-                  actualParameterType =
-                      inferConditionalExpressionType(
-                          state.withPath(pathToParam),
-                          conditionalExpressionTree,
-                          pathToParam,
-                          formalParameter,
-                          false);
-                }
-                if (actualParameterType == null) {
-                  return;
-                }
-                if (!subtypeParameterNullability(formalParameter, actualParameterType, state)) {
-                  reportInvalidParametersNullabilityError(
-                      formalParameter, actualParameterType, currentActualParam, state);
-                }
-              }
-            });
+          Type actualParameterType;
+          if (actualParameterWithoutParentheses instanceof LambdaExpressionTree) {
+            maybeStorePolyExpressionTypeFromTarget(
+                actualParameterWithoutParentheses, formalParameter, state);
+          }
+          Type inferredPolyType =
+              inferredPolyExpressionTypes.get(actualParameterWithoutParentheses);
+          if (inferredPolyType != null) {
+            actualParameterType = inferredPolyType;
+          } else {
+            actualParameterType = getTreeType(currentActualParam, state.withPath(pathToParam));
+          }
+          if (actualParameterType != null) {
+            if (isCallNeedingInference(currentActualParam)) {
+              // infer the type of the method call based on the assignment context
+              // and the formal parameter type
+              actualParameterType =
+                  inferCallType(
+                      state.withPath(pathToParam),
+                      currentActualParam,
+                      pathToParam,
+                      formalParameter,
+                      false,
+                      false);
+            } else if (currentActualParam
+                instanceof ConditionalExpressionTree conditionalExpressionTree) {
+              actualParameterType =
+                  inferConditionalExpressionType(
+                      state.withPath(pathToParam),
+                      conditionalExpressionTree,
+                      pathToParam,
+                      formalParameter,
+                      false);
+            }
+            if (actualParameterType == null) {
+              return;
+            }
+            if (!subtypeParameterNullability(formalParameter, actualParameterType, state)) {
+              reportInvalidParametersNullabilityError(
+                  formalParameter, actualParameterType, currentActualParam, state);
+            }
+          }
+        });
   }
 
   /**
@@ -4216,18 +4212,17 @@ public final class GenericsChecks {
       boolean calledFromDataflow) {
     TreePath pathToCall = path != null ? path : pathWithLeaf(state.getPath(), callTree);
     new InvocationArguments(callTree, methodType)
-        .forEach(
-            (argument, argPos, formalParamType, unused) -> {
-              TreePath pathToArgument = new TreePath(pathToCall, argument);
-              generateConstraintsForPseudoAssignment(
-                  state.withPath(pathToArgument),
-                  solver,
-                  allInferenceSites,
-                  argument,
-                  formalParamType,
-                  polyNullContexts,
-                  calledFromDataflow);
-            });
+        .forEach((argument, argPos, formalParamType, unused) -> {
+          TreePath pathToArgument = new TreePath(pathToCall, argument);
+          generateConstraintsForPseudoAssignment(
+              state.withPath(pathToArgument),
+              solver,
+              allInferenceSites,
+              argument,
+              formalParamType,
+              polyNullContexts,
+              calledFromDataflow);
+        });
   }
 
   /**

@@ -215,16 +215,16 @@ public class JSpecifyLibraryModelsTests extends NullAwayTestsBase {
         .addSourceLines(
             "Test.java",
             """
-                    import java.util.Optional;
-                    import org.jspecify.annotations.*;
+            import java.util.Optional;
+            import org.jspecify.annotations.*;
 
-                    @NullMarked
-                    class Test {
-                      static Optional<String> getKey(@Nullable String key) {
-                        return Optional.ofNullable(key).or(() -> Optional.ofNullable(System.getenv("DEFAULT_KEY")));
-                      }
-                    }
-                    """)
+            @NullMarked
+            class Test {
+              static Optional<String> getKey(@Nullable String key) {
+                return Optional.ofNullable(key).or(() -> Optional.ofNullable(System.getenv("DEFAULT_KEY")));
+              }
+            }
+            """)
         .doTest();
   }
 

@@ -38,16 +38,16 @@ public class Lambdas {
   }
 
   static void testNonNullParam() {
-    NonNullParamFunction n = (x) -> x.toString();
+    NonNullParamFunction n = x -> x.toString();
     NonNullParamFunction n2 = (@Nullable Object x) -> (x == null) ? "null" : x.toString();
     NullableParamFunction n3 = (@Nullable Object x) -> (x == null) ? "null" : x.toString();
-    NullableParamFunction n4 = (x) -> (x == null) ? "null" : x.toString();
+    NullableParamFunction n4 = x -> (x == null) ? "null" : x.toString();
   }
 
   static void testBuiltIn() {
-    java.util.function.Function<String, String> foo = (x) -> x.toString();
+    java.util.function.Function<String, String> foo = x -> x.toString();
     BiFunction<String, Object, String> bar = (x, y) -> x.toString() + y.toString();
-    Function<String, Object> foo2 = (x) -> null;
+    Function<String, Object> foo2 = x -> null;
   }
 
   static class Size {

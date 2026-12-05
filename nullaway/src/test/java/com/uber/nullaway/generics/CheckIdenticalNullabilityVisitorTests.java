@@ -38,21 +38,21 @@ public class CheckIdenticalNullabilityVisitorTests {
     compile(
         boundDeclarations(12)
             + """
-        class Test {
-          void depthFour() {
-            // BUG: Diagnostic contains: depth4: first=34, repeat=1, fresh=34, afterInterrupt=34, accepted=true/true/true/true, interrupted=true
-            A4<?> depth4;
-          }
-          void depthEight() {
-            // BUG: Diagnostic contains: depth8: first=82, repeat=1, fresh=82, afterInterrupt=82, accepted=true/true/true/true, interrupted=true
-            A8<?> depth8;
-          }
-          void depthTwelve() {
-            // BUG: Diagnostic contains: depth12: first=130, repeat=1, fresh=130, afterInterrupt=130, accepted=true/true/true/true, interrupted=true
-            A12<?> depth12;
-          }
-        }
-        """);
+            class Test {
+              void depthFour() {
+                // BUG: Diagnostic contains: depth4: first=34, repeat=1, fresh=34, afterInterrupt=34, accepted=true/true/true/true, interrupted=true
+                A4<?> depth4;
+              }
+              void depthEight() {
+                // BUG: Diagnostic contains: depth8: first=82, repeat=1, fresh=82, afterInterrupt=82, accepted=true/true/true/true, interrupted=true
+                A8<?> depth8;
+              }
+              void depthTwelve() {
+                // BUG: Diagnostic contains: depth12: first=130, repeat=1, fresh=130, afterInterrupt=130, accepted=true/true/true/true, interrupted=true
+                A12<?> depth12;
+              }
+            }
+            """);
   }
 
   @Test(timeout = 30_000)
@@ -60,17 +60,17 @@ public class CheckIdenticalNullabilityVisitorTests {
     compile(
         boundDeclarations(4)
             + """
-        class Test {
-          void assertionFailureCase() {
-            // BUG: Diagnostic contains: assertionFailure: expected fixture assertion
-            Object assertionFailure;
-          }
-          void subsequentFixtureCase() {
-            // BUG: Diagnostic contains: depth4: first=34, repeat=1, fresh=34, afterInterrupt=34, accepted=true/true/true/true, interrupted=true
-            A4<?> depth4;
-          }
-        }
-        """);
+            class Test {
+              void assertionFailureCase() {
+                // BUG: Diagnostic contains: assertionFailure: expected fixture assertion
+                Object assertionFailure;
+              }
+              void subsequentFixtureCase() {
+                // BUG: Diagnostic contains: depth4: first=34, repeat=1, fresh=34, afterInterrupt=34, accepted=true/true/true/true, interrupted=true
+                A4<?> depth4;
+              }
+            }
+            """);
   }
 
   @Test(timeout = 30_000)
@@ -78,14 +78,14 @@ public class CheckIdenticalNullabilityVisitorTests {
     compile(
         boundDeclarations(8)
             + """
-        interface Pair<X, Y> {}
-        class Test {
-          void siblingArgumentsCase() {
-            // BUG: Diagnostic contains: siblings: comparisons=84, accepted=true
-            Pair<A8<?>, A8<?>> siblings;
-          }
-        }
-        """);
+            interface Pair<X, Y> {}
+            class Test {
+              void siblingArgumentsCase() {
+                // BUG: Diagnostic contains: siblings: comparisons=84, accepted=true
+                Pair<A8<?>, A8<?>> siblings;
+              }
+            }
+            """);
   }
 
   @Test(timeout = 30_000)
