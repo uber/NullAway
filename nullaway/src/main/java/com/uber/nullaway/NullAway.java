@@ -2960,13 +2960,18 @@ public class NullAway extends BugChecker
     return guaranteedNonNullBuilder.build();
   }
 
-  /** does the constructor invoke another constructor in the same class via this(...)? */
+  /**
+   * Does the constructor invoke another constructor in the same class via {@code this(...)}?
+   *
+   * <p>With flexible constructor bodies (JEP 513), statements may precede the {@code this(...)}
+   * call, so every statement of the body is checked. The call is always a direct statement of the
+   * constructor body; javac rejects it inside a nested block, lambda, or local class.
+   */
   private boolean constructorInvokesAnother(MethodTree constructor, VisitorState state) {
-    BlockTree body = constructor.getBody();
-    List<? extends StatementTree> statements = body.getStatements();
-    if (!statements.isEmpty()) {
-      StatementTree statementTree = statements.get(0);
-      return isThisCall(statementTree, state);
+    for (StatementTree statementTree : constructor.getBody().getStatements()) {
+      if (isThisCall(statementTree, state)) {
+        return true;
+      }
     }
     return false;
   }
