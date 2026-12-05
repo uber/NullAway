@@ -197,15 +197,14 @@ public class SerializationTestHelper<T extends Display> {
     AtomicReference<Boolean> relativePathStarted = new AtomicReference<>(false);
     Path path = Paths.get(pathInString);
     path.iterator()
-        .forEachRemaining(
-            remaining -> {
-              if (relativePathStarted.get()) {
-                relativePath.set(relativePath.get().resolve(remaining));
-              }
-              if (remaining.toString().startsWith("com")) {
-                relativePathStarted.set(true);
-              }
-            });
+        .forEachRemaining(remaining -> {
+          if (relativePathStarted.get()) {
+            relativePath.set(relativePath.get().resolve(remaining));
+          }
+          if (remaining.toString().startsWith("com")) {
+            relativePathStarted.set(true);
+          }
+        });
     return relativePath.get().toString();
   }
 }

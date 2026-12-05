@@ -180,17 +180,16 @@ public class OriginScanner extends TreeScanner<Set<OriginLocation>, Symbol> {
       }
       visited.add(current);
       Set<OriginLocation> involvedSymbols = tree.accept(this, current);
-      involvedSymbols.forEach(
-          location -> {
-            Symbol origin = location.origin();
-            if (isOriginal(origin)) {
-              result.add(location);
-            } else {
-              if (!visited.contains(origin)) {
-                queue.add(origin);
-              }
-            }
-          });
+      involvedSymbols.forEach(location -> {
+        Symbol origin = location.origin();
+        if (isOriginal(origin)) {
+          result.add(location);
+        } else {
+          if (!visited.contains(origin)) {
+            queue.add(origin);
+          }
+        }
+      });
     }
     return result;
   }

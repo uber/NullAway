@@ -163,7 +163,7 @@ subprojects { project ->
         project.apply plugin: "com.diffplug.spotless"
         spotless {
             java {
-                googleJavaFormat(libs.versions.google.java.format.get())
+                googleJavaFormat()
             }
         }
     }
@@ -180,7 +180,7 @@ spotless {
     }
 }
 spotlessPredeclare {
-    java { googleJavaFormat(libs.versions.google.java.format.get()) }
+    java { googleJavaFormat() }
     groovyGradle {
         greclipse()
     }

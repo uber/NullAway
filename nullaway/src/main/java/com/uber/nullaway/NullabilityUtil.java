@@ -308,7 +308,7 @@ public class NullabilityUtil {
       if (elem.getSimpleName().contentEquals("value")) {
         @SuppressWarnings("unchecked")
         List<AnnotationValue> values = (List<AnnotationValue>) entry.getValue().getValue();
-        return values.stream().map((av) -> ((String) av.getValue())).collect(Collectors.toSet());
+        return values.stream().map(av -> ((String) av.getValue())).collect(Collectors.toSet());
       }
     }
     return null;
@@ -378,11 +378,10 @@ public class NullabilityUtil {
         Stream.concat(
                 varSymbol.type.getAnnotationMirrors().stream(),
                 symbol.getRawTypeAttributes().stream()
-                    .filter(
-                        t ->
-                            t.position.type.equals(TargetType.METHOD_FORMAL_PARAMETER)
-                                && t.position.parameter_index == paramInd
-                                && NullabilityUtil.isDirectTypeUseAnnotation(t, symbol)))
+                    .filter(t ->
+                        t.position.type.equals(TargetType.METHOD_FORMAL_PARAMETER)
+                            && t.position.parameter_index == paramInd
+                            && NullabilityUtil.isDirectTypeUseAnnotation(t, symbol)))
             .distinct();
     return Stream.concat(varSymbol.getAnnotationMirrors().stream(), typeUseAnnotations);
   }
@@ -413,16 +412,14 @@ public class NullabilityUtil {
         typeAnnotationOwner.getRawTypeAttributes().stream();
     if (symbol instanceof Symbol.MethodSymbol) {
       // for methods, we want annotations on the return type
-      return rawTypeAttributes.filter(
-          (t) ->
-              t.position.type.equals(TargetType.METHOD_RETURN)
-                  && (!onlyDirect || isDirectTypeUseAnnotation(t, symbol)));
+      return rawTypeAttributes.filter(t ->
+          t.position.type.equals(TargetType.METHOD_RETURN)
+              && (!onlyDirect || isDirectTypeUseAnnotation(t, symbol)));
     } else {
       // filter for annotations directly on the type
-      return rawTypeAttributes.filter(
-          t ->
-              targetTypeMatches(symbol, t.position)
-                  && (!onlyDirect || isDirectTypeUseAnnotation(t, symbol)));
+      return rawTypeAttributes.filter(t ->
+          targetTypeMatches(symbol, t.position)
+              && (!onlyDirect || isDirectTypeUseAnnotation(t, symbol)));
     }
   }
 
@@ -742,17 +739,16 @@ public class NullabilityUtil {
       BiPredicate<String, Config> typeUseCheck,
       BiPredicate<Symbol, Config> declarationCheck) {
     if (getTypeUseAnnotations(arraySymbol, /* onlyDirect= */ false)
-        .anyMatch(
-            t -> {
-              // the location list should be of length 1 and the entry tag should be ARRAY
-              com.sun.tools.javac.util.List<TypePathEntry> location = t.position.location;
-              TypePathEntry head = location.head;
-              boolean singleElementList = head != null && location.tail.isEmpty();
-              if (singleElementList && head.tag == TypeAnnotationPosition.TypePathEntryKind.ARRAY) {
-                return typeUseCheck.test(t.type.toString(), config);
-              }
-              return false;
-            })) {
+        .anyMatch(t -> {
+          // the location list should be of length 1 and the entry tag should be ARRAY
+          com.sun.tools.javac.util.List<TypePathEntry> location = t.position.location;
+          TypePathEntry head = location.head;
+          boolean singleElementList = head != null && location.tail.isEmpty();
+          if (singleElementList && head.tag == TypeAnnotationPosition.TypePathEntryKind.ARRAY) {
+            return typeUseCheck.test(t.type.toString(), config);
+          }
+          return false;
+        })) {
       return true;
     }
     // For varargs symbols we also check for declaration annotations on the parameter

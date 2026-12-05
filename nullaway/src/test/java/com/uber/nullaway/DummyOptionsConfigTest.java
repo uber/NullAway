@@ -36,7 +36,7 @@ public class DummyOptionsConfigTest {
         continue;
       }
       Class<?>[] parameterTypes = method.getParameterTypes();
-      Object[] nullParams = Arrays.stream(parameterTypes).map((t) -> null).toArray();
+      Object[] nullParams = Arrays.stream(parameterTypes).map(t -> null).toArray();
       Exception reflectionException =
           assertThrows(
               InvocationTargetException.class,

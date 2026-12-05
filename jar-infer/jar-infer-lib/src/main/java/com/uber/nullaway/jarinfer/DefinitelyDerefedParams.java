@@ -133,12 +133,11 @@ public class DefinitelyDerefedParams {
     Map<ISSABasicBlock, Set<Integer>> blockToDerefSetMap = new HashMap<>();
 
     // find which params are treated as being non-null inside each basic block
-    prunedCFG.forEach(
-        basicBlock -> {
-          Set<Integer> derefParamSet = new HashSet<>();
-          blockToDerefSetMap.put(basicBlock, derefParamSet);
-          checkForUseOfParams(derefParamSet, numParam, firstParamIndex, basicBlock);
-        });
+    prunedCFG.forEach(basicBlock -> {
+      Set<Integer> derefParamSet = new HashSet<>();
+      blockToDerefSetMap.put(basicBlock, derefParamSet);
+      checkForUseOfParams(derefParamSet, numParam, firstParamIndex, basicBlock);
+    });
 
     // For each param p, if no path exists from the entry block to the exit block which traverses
     // only basic blocks which do not require p being non-null (e.g. by dereferencing it), then

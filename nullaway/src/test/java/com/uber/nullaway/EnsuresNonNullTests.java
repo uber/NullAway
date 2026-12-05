@@ -300,24 +300,24 @@ public class EnsuresNonNullTests extends NullAwayTestsBase {
    */
   private static String readerWithThrowingGuard(String ensuresNonNullAnnotation, String readBody) {
     return """
-        package com.uber;
-        import java.io.IOException;
-        import javax.annotation.Nullable;
-        import %s;
-        class Reader {
-          private int pos;
-          @Nullable private CharSequence seq;
-          @EnsuresNonNull("this.seq")
-          private void checkOpen() throws IOException {
-            if (seq == null) {
-              throw new IOException("Not open.");
-            }
-          }
-          public int read() throws IOException {
-        %s
-          }
+    package com.uber;
+    import java.io.IOException;
+    import javax.annotation.Nullable;
+    import %s;
+    class Reader {
+      private int pos;
+      @Nullable private CharSequence seq;
+      @EnsuresNonNull("this.seq")
+      private void checkOpen() throws IOException {
+        if (seq == null) {
+          throw new IOException("Not open.");
         }
-        """
+      }
+      public int read() throws IOException {
+    %s
+      }
+    }
+    """
         .formatted(ensuresNonNullAnnotation, readBody);
   }
 

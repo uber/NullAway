@@ -776,19 +776,18 @@ public class NullnessAnnotationSerializerTest {
       return stream
           .filter(path -> path.toString().endsWith(".json"))
           .findFirst()
-          .<Map<String, List<ClassInfo>>>map(
-              path -> {
-                try {
-                  return new GsonBuilder()
-                      .registerTypeAdapter(ImmutableList.class, immutableListAdapter)
-                      .create()
-                      .fromJson(
-                          new String(Files.readAllBytes(path), StandardCharsets.UTF_8),
-                          new TypeToken<Map<String, List<ClassInfo>>>() {}.getType());
-                } catch (IOException e) {
-                  throw new RuntimeException(e);
-                }
-              })
+          .<Map<String, List<ClassInfo>>>map(path -> {
+            try {
+              return new GsonBuilder()
+                  .registerTypeAdapter(ImmutableList.class, immutableListAdapter)
+                  .create()
+                  .fromJson(
+                      new String(Files.readAllBytes(path), StandardCharsets.UTF_8),
+                      new TypeToken<Map<String, List<ClassInfo>>>() {}.getType());
+            } catch (IOException e) {
+              throw new RuntimeException(e);
+            }
+          })
           .orElseThrow();
     } catch (IOException e) {
       throw new RuntimeException(e);

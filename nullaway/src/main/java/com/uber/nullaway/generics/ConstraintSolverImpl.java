@@ -380,12 +380,11 @@ public final class ConstraintSolverImpl implements ConstraintSolver {
     }
     /* ---------- work-list propagation of nullability ---------- */
     Deque<InferenceVariable> work = new ArrayDeque<>();
-    vars.forEach(
-        (inferenceVar, st) -> {
-          if (st.nullness != NullnessState.UNKNOWN) {
-            work.add(inferenceVar);
-          }
-        });
+    vars.forEach((inferenceVar, st) -> {
+      if (st.nullness != NullnessState.UNKNOWN) {
+        work.add(inferenceVar);
+      }
+    });
 
     while (!work.isEmpty()) {
       InferenceVariable inferenceVar = work.removeFirst();
@@ -417,16 +416,15 @@ public final class ConstraintSolverImpl implements ConstraintSolver {
 
     /* ---------- build final solution map ---------- */
     Map<InferenceVariable, InferredNullability> result = new LinkedHashMap<>();
-    vars.forEach(
-        (inferenceVar, st) -> {
-          // Note: if the nullness state is UNKNOWN, we infer NONNULL arbitrarily
-          // TODO does this matter?  should we use NULLABLE instead?
-          result.put(
-              inferenceVar,
-              st.nullness == NullnessState.NULLABLE
-                  ? InferredNullability.NULLABLE
-                  : InferredNullability.NONNULL);
-        });
+    vars.forEach((inferenceVar, st) -> {
+      // Note: if the nullness state is UNKNOWN, we infer NONNULL arbitrarily
+      // TODO does this matter?  should we use NULLABLE instead?
+      result.put(
+          inferenceVar,
+          st.nullness == NullnessState.NULLABLE
+              ? InferredNullability.NULLABLE
+              : InferredNullability.NONNULL);
+    });
     return result;
   }
 

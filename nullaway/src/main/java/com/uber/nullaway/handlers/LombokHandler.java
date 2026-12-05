@@ -44,10 +44,9 @@ public class LombokHandler implements Handler {
         methodNameString.substring(LOMBOK_BUILDER_DEFAULT_METHOD_PREFIX.length());
     ImmutableList<Symbol> matchingMembers =
         StreamSupport.stream(methodSymbol.enclClass().members().getSymbols().spliterator(), false)
-            .filter(
-                sym ->
-                    sym.name.contentEquals(originalFieldName)
-                        && sym.getKind().equals(ElementKind.FIELD))
+            .filter(sym ->
+                sym.name.contentEquals(originalFieldName)
+                    && sym.getKind().equals(ElementKind.FIELD))
             .collect(ImmutableList.toImmutableList());
     Preconditions.checkArgument(
         matchingMembers.size() == 1,

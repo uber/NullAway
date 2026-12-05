@@ -113,14 +113,13 @@ public class SerializationV3Adapter implements SerializationAdapter {
     }
     sb.append(
         methodSymbol.getParameters().stream()
-            .map(
-                parameter ->
-                    // check if array
-                    (parameter.type instanceof Type.ArrayType)
-                        // if is array, get the element type and append "[]"
-                        ? ((Type.ArrayType) parameter.type).elemtype.tsym + "[]"
-                        // else, just get the type
-                        : parameter.type.tsym.toString())
+            .map(parameter ->
+                // check if array
+                (parameter.type instanceof Type.ArrayType)
+                    // if is array, get the element type and append "[]"
+                    ? ((Type.ArrayType) parameter.type).elemtype.tsym + "[]"
+                    // else, just get the type
+                    : parameter.type.tsym.toString())
             .collect(joining(",", "(", ")")));
     return sb.toString();
   }

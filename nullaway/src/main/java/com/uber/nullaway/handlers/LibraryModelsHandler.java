@@ -1969,7 +1969,7 @@ public class LibraryModelsHandler implements Handler {
 
     private NameIndexedMap<Boolean> makeOptimizedBoolLookup(
         Names names, ImmutableSet<MethodRef> refs) {
-      return makeOptimizedLookup(names, refs, (ref) -> true);
+      return makeOptimizedLookup(names, refs, ref -> true);
     }
 
     private NameIndexedMap<ImmutableSetMultimap<Integer, NestedAnnotationInfo>>

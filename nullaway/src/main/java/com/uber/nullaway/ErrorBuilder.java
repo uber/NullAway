@@ -337,10 +337,9 @@ public class ErrorBuilder {
         .filter(ErrorBuilder::canHaveSuppressWarningsAnnotation)
         .map(ASTHelpers::getSymbol)
         .filter(Objects::nonNull)
-        .anyMatch(
-            symbol ->
-                symbolHasSuppressWarningsAnnotation(symbol, subcheckerName)
-                    || symbolIsExcludedClassSymbol(symbol));
+        .anyMatch(symbol ->
+            symbolHasSuppressWarningsAnnotation(symbol, subcheckerName)
+                || symbolIsExcludedClassSymbol(symbol));
   }
 
   private Description.Builder addSuggestedSuppression(
